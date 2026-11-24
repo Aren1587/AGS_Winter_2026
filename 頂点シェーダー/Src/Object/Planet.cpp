@@ -38,6 +38,7 @@ void Planet::Init(void)
 	vertexMaterial_->AddConstBufPS({ dir.x, dir.y, dir.z, 0.0f });
 
 	vertexRenderer_ = std::make_unique<VertexRenderer>(transform_.modelId, *vertexMaterial_);
+	MV1SetEmiColorScale(transform_.modelId, GetColorF(0.0f, 0.0f, 0.0f, 1.0f));
 }
 
 void Planet::Update(void)
@@ -46,12 +47,17 @@ void Planet::Update(void)
 
 void Planet::Draw(void)
 {
-	//MV1DrawModel(transform_.modelId);
+#if 0
+
+#else
+#endif // 0
+
+	MV1DrawModel(transform_.modelId);
 	//auto dir = GetLightDirection();
 	//vertexMaterial_->SetConstBufPS(0, { dir.x, dir.y, dir.z, 0.0f });
 
     //MV1DrawModel(transform_.modelId);
-	vertexRenderer_->Draw();
+	//vertexRenderer_->Draw();
 }
 
 void Planet::SetPosition(const VECTOR& pos)

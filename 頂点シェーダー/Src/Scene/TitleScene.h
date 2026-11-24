@@ -19,5 +19,6 @@ private:
 	int fontSub_;
 	int timer_;
 	int select_;
+	float anim_[2];   // selected bar animation (0..1)
 
 };

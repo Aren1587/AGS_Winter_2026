@@ -13,6 +13,10 @@ namespace
 {
     constexpr float MOVE_SPEED = 5.0f;
     constexpr float GRAVITY = 0.3f;
+    constexpr float FALL_GRAVITY = 1.0f;      // 1フレームの重力加速度
+    constexpr float FALL_MAX = 30.0f;         // 最大落下速度
+    constexpr float GROUND_CHECK_UP = 30.0f;  // 地面判定の線分(上)
+    constexpr float GROUND_CHECK_DOWN = 5.0f; // 地面判定の線分(下)
 
     constexpr VECTOR INIT_POS = { 100, -10, 600 };
 
@@ -102,6 +106,8 @@ void Enemy::Update()
     cutter_.Update();
 
     if (isCut_) return;
+
+    ApplyGravity();
 
     if (invincibleTimer_ > 0) --invincibleTimer_;
 
@@ -240,6 +246,38 @@ void Enemy::FacePlayer()
     transform_.quaRot = Quaternion::AngleAxis(atan2f(-dir.x, -dir.z), AsoUtility::AXIS_Y);
 }
 
+void Enemy::AddCollider(std::weak_ptr<Collider> collider)
+{
+    colliders_.push_back(collider);
+}
+
+void Enemy::ApplyGravity()
+{
+    jumpPow_ -= FALL_GRAVITY;
+    if (jumpPow_ < -FALL_MAX) jumpPow_ = -FALL_MAX;
+
+    VECTOR moved = transform_.pos;
+    moved.y += jumpPow_;
+
+    const VECTOR top = VGet(moved.x, moved.y + GROUND_CHECK_UP, moved.z);
+    const VECTOR bottom = VGet(moved.x, moved.y - GROUND_CHECK_DOWN, moved.z);
+
+    for (const auto& c : colliders_)
+    {
+        auto col = c.lock();
+        if (!col) continue;
+
+        auto hit = MV1CollCheck_Line(col->modelId_, -1, top, bottom);
+        if (hit.HitFlag > 0 && jumpPow_ <= 0.0f)
+        {
+            moved.y = hit.HitPosition.y;
+            jumpPow_ = 0.0f;
+            break;
+        }
+    }
+    transform_.pos = moved;
+}
+
 void Enemy::EnemyMove()
 {
     float dist;
@@ -253,6 +291,7 @@ void Enemy::MeshInit()
 {
     cutter_.SetMesh(MeshCut::FromMV1(transform_.modelId));
     cutter_.SetGravity(GRAVITY);
+    cutter_.SetBrightness(2.0f, 0.4f);   // Init() の DifColorScale / EmiColor と同じ値
     cutter_.SetFloorFromMesh();
     //cutter_.SetLifetime(PIECE_LIFETIME);
     cutter_.SetLifetime(PIECE_FADE);
@@ -314,7 +353,7 @@ void Enemy::Draw()
 
     if (!isCut_ && !isDead_)
     {
-        DrawDetectRange();
+        //DrawDetectRange();
     }
 
     DrawSphere3D(corePos_, 10, 12, 0xffffff, 0xffffff, true);

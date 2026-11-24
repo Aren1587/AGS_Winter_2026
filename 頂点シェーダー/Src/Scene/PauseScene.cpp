@@ -1,6 +1,7 @@
 #include <DxLib.h>
 #include "../Application.h"
 #include "../Manager/InputManager.h"
+#include "../Common/RisingUI.h"
 #include "PauseScene.h"
 
 PauseScene::PauseScene()
@@ -12,6 +13,8 @@ PauseScene::PauseScene()
 
 PauseScene::~PauseScene()
 {
+	if (fontHead_ != -1) DeleteFontToHandle(fontHead_);
+	if (fontItem_ != -1) DeleteFontToHandle(fontItem_);
 }
 
 void PauseScene::Init(void)
@@ -20,10 +23,23 @@ void PauseScene::Init(void)
 	isResume_ = false;
 	isGotoTitle_ = false;
 	isExit_ = false;
+
+	timer_ = 0;
+	for (float& a : anim_) a = 0.0f;
+
+	if (fontHead_ == -1) fontHead_ = CreateFontToHandle(NULL, 36, 3, DX_FONTTYPE_ANTIALIASING, -1);
+	if (fontItem_ == -1) fontItem_ = CreateFontToHandle(NULL, 26, 2, DX_FONTTYPE_ANTIALIASING, -1);
 }
 
 void PauseScene::Update(void)
 {
+	timer_++;
+
+	for (int i = 0; i < static_cast<int>(MENU_ITEM::MAX); i++)
+	{
+		anim_[i] = RisingUI::Approach(anim_[i], (static_cast<int>(selectItem_) == i) ? 1.0f : 0.0f, 0.22f);
+	}
+
 	InputManager& ins = InputManager::GetInstance();
 
 	using PAD = InputManager::JOYPAD_NO;
@@ -81,16 +97,15 @@ void PauseScene::Draw(void)
 	const int cx = W / 2;
 	const int cy = H / 2;
 
-	SetDrawBlendMode(DX_BLENDMODE_ALPHA, 150);
-	DrawBox(0, 0, W, H, GetColor(0, 0, 0), TRUE);
-	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	RisingUI::DrawOverlay(W, H, timer_);
 
-	DrawBox(cx - 220, cy - 150, cx + 220, cy + 150, GetColor(40, 40, 40), TRUE);
-	DrawBox(cx - 220, cy - 150, cx + 220, cy + 150, GetColor(200, 200, 200), FALSE);
+	const int barW = 460;
+	const int barH = 60;
+	const int step = 80;
 
-	SetFontSize(32);
-	DrawString(cx - 56, cy - 130, "PAUSE", GetColor(255, 255, 255));
-	SetFontSize(20);
+	const int barX = cx - barW / 2 - RisingUI::SKEW / 2;
+
+	RisingUI::DrawHeader(barX, cy - 190, 300, 64, "PAUSE", fontHead_, timer_);
 
 	const char* labels[] = {
 		isGameScene_ ? "ÉQÅ[ÉÄÇ…ñﬂÇÈ" : "ñﬂÇÈ",
@@ -99,23 +114,15 @@ void PauseScene::Draw(void)
 	};
 
 	const int menuCount = static_cast<int>(MENU_ITEM::MAX);
-	int visibleCount = menuCount - (showTitleOption_ ? 0 : 1);
 	int visibleIdx = 0;
 
 	for (int i = 0; i < menuCount; i++)
 	{
 		if (!showTitleOption_ && static_cast<MENU_ITEM>(i) == MENU_ITEM::TITLE) continue;
 
-		int itemY = cy - 35 * (visibleCount - 1) + visibleIdx * 70;
-		unsigned int color = GetColor(180, 180, 180);
-		if (static_cast<int>(selectItem_) == i)
-		{
-			color = GetColor(255, 220, 0);
-			DrawString(cx - 115, itemY, ">", color);
-		}
-		DrawString(cx - 90, itemY, labels[i], color);
+		RisingUI::DrawMenuItem(
+			barX, cy - 90 + visibleIdx * step, barW, barH,
+			labels[i], fontItem_, anim_[i], static_cast<int>(selectItem_) == i, timer_);
 		visibleIdx++;
 	}
-
-	SetFontSize(16);
 }

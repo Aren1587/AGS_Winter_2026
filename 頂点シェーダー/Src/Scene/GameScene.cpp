@@ -82,15 +82,20 @@ GameScene::~GameScene(void)
 	}
 }
 
-// ============================================================
-// 初期化
-// ============================================================
-
 void GameScene::Init(void)
 {
 	InitPlayer();
 	InitEnemies();
 	InitStage();
+
+	// 敵にも地面の当たり判定を渡す(重力用)
+	if (auto planet = stage_->GetPlanet(Stage::NAME::MAIN_PLANET).lock())
+	{
+		for (auto& e : enemys_)
+		{
+			e->AddCollider(planet->GetTransform().collider);
+		}
+	}
 
 	cutEffect_ = std::make_unique<CutEffect>();
 
@@ -100,19 +105,11 @@ void GameScene::Init(void)
 
 	goalFontHandle_ = CreateFontToHandle(nullptr, 60, 3, DX_FONTTYPE_ANTIALIASING);
 	goalMessageFrame_ = 0;
-
-	SetLightDirection(VGet(0.0f, -1.0f, 0.0f));
-	SetShadowMapLightDirection(shadowMapHandle_, VGet(0.0f, -1.0f, 0.0f));
-	SetLightAmbColor(GetColorF(0.0f, 0.0f, 0.0f, 0.0f));
-
-	fillLight_ = CreateDirLightHandle(VGet(-0.3f, -0.3f, 1.0f));      // カメラ側から奥へ向かう光
-	SetLightDifColorHandle(fillLight_, GetColorF(0.4f, 0.4f, 0.4f, 1.0f)); // 弱め
-	SetLightSpcColorHandle(fillLight_, GetColorF(0.0f, 0.0f, 0.0f, 0.0f));
-	SetLightAmbColorHandle(fillLight_, GetColorF(0.0f, 0.0f, 0.0f, 0.0f));
 }
 
 void GameScene::InitPlayer(void)
 {
+	// 木を切断できるようにしたい
 	player_ = std::make_unique<Player>();
 	player_->Init();
 }
@@ -161,10 +158,6 @@ void GameScene::InitShadow(void)
 	// 影を描画する空間範囲
 	SetShadowMapDrawArea(shadowMapHandle_, SHADOW_AREA_MIN, SHADOW_AREA_MAX);
 }
-
-// ============================================================
-// 更新
-// ============================================================
 
 void GameScene::Update(void)
 {
@@ -429,13 +422,9 @@ void GameScene::RemoveEnemies(void)
 		enemys_.end());
 }
 
-// ============================================================
-// 描画
-// ============================================================
-
 void GameScene::Draw(void)
 {
-	// ---- シャドウマップへ書き込み ----
+	// シャドウマップへ書き込み
 	ShadowMap_DrawSetup(shadowMapHandle_);
 	player_->Draw();
 	stage_->Draw();
@@ -448,7 +437,7 @@ void GameScene::Draw(void)
 	// スカイドームは影なし
 	skyDome_->Draw();
 
-	// ---- 影を受けるもの ----
+	// 影を受けるもの
 	SetUseShadowMap(0, shadowMapHandle_);
 	stage_->Draw();
 	for (const auto& enemy : enemys_) enemy->Draw();
@@ -457,7 +446,7 @@ void GameScene::Draw(void)
 
 	cutEffect_->Draw();
 
-	// ---- 2D ----
+	// 2D
 	DrawUI();
 	if (player_->IsBladeMode()) DrawWeakPoints();
 	cutEffect_->DrawScreen();

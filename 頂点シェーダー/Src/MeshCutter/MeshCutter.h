@@ -61,6 +61,9 @@ public:
         //   (頂点数が 65535 を超える破片用)
         std::vector<VERTEX3D> drawVerts;
         std::vector<unsigned short> drawIdx;
+
+        // 切断面(フタ)だけの三角形リスト。テクスチャなし・capColor_ 単色で描く
+        std::vector<VERTEX3D> capVerts;
     };
 
     // 破片が消えるまでの時間 (60fps なら 60 で1秒)。0 以下なら消えない (既定 0)
@@ -68,6 +71,9 @@ public:
 
     // 消える直前に半透明にしていく時間 (既定 60)。0 ならいきなり消える
     void SetFadeTime(float frames);
+
+    // 破片の明るさ補正 (元モデルの DifColorScale / Emissive と合わせる用)
+    void SetBrightness(float diffuseScale, float emissive);
 
     // メッシュを設定 (以後はこの状態が「元の形」になる)
     void SetMesh(const MeshCut::Mesh& mesh);
@@ -123,6 +129,9 @@ public:
 
     // 切断面にフタをするか (既定 true)
     void SetCapEnabled(bool enabled);
+
+    // 切断面の色 (既定は明るいオレンジ)。呼ぶと既存の破片にも反映される
+    void SetCapColor(int r, int g, int b);
 
     // ============================================================
     // 回転の設定
@@ -233,6 +242,9 @@ private:
     // 切断面にフタをするか
     bool capEnabled_ = true;
 
+    // 切断面の色
+    std::array<int, 3> capColor_ = { 255, 120, 40 };
+
     // 回転
     bool rotationEnabled_ = true;
     float spin_ = 0.05f;
@@ -281,4 +293,6 @@ private:
     // 寿命
     float lifetime_ = 0.0f;
     float fadeTime_ = 60.0f;
+    float diffuseScale_ = 1.0f;
+    float emissive_ = 0.0f;
 };

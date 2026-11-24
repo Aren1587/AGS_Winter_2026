@@ -4,6 +4,7 @@
 #include "../Manager/SceneManager.h"
 #include "../Manager/InputManager.h"
 #include "../Manager/Camera.h"
+#include "../Common/RisingUI.h"
 #include "TitleScene.h"
 
 TitleScene::TitleScene(void)
@@ -12,6 +13,7 @@ TitleScene::TitleScene(void)
 	fontSub_ = -1;
 	timer_ = 0;
 	select_ = 0;
+	anim_[0] = anim_[1] = 0.0f;
 }
 
 TitleScene::~TitleScene(void)
@@ -29,6 +31,11 @@ void TitleScene::Init(void)
 void TitleScene::Update(void)
 {
 	timer_++;
+
+	for (int i = 0; i < 2; i++)
+	{
+		anim_[i] = RisingUI::Approach(anim_[i], (select_ == i) ? 1.0f : 0.0f, 0.22f);
+	}
 
 	InputManager& ins = InputManager::GetInstance();
 
@@ -64,23 +71,8 @@ void TitleScene::Draw(void)
 	const int SX = Application::SCREEN_SIZE_X;
 	const int SY = Application::SCREEN_SIZE_Y;
 
-	// 背景
-	DrawBox(0, 0, SX, SY, GetColor(3, 5, 18), TRUE);
-
-	// スキャンライン
-	SetDrawBlendMode(DX_BLENDMODE_ALPHA, 20);
-	for (int y = 0; y < SY; y += 4)
-	{
-		DrawLine(0, y, SX, y, GetColor(0, 80, 160));
-	}
-	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
-
-	// 中央の水平ラインアクセント
-	float pulse = sinf(timer_ * 0.04f);
-	int lineAlpha = (int)(160 + pulse * 60);
-	SetDrawBlendMode(DX_BLENDMODE_ALPHA, lineAlpha);
-	DrawBox(CX - 350, 290, CX + 350, 293, GetColor(0, 180, 255), TRUE);
-	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	// Metal Gear Rising style background (black split by a red slash)
+	RisingUI::DrawBackground(SX, SY, timer_);
 
 	if (imgTitle_ != -1)
 	{
@@ -91,29 +83,17 @@ void TitleScene::Draw(void)
 		DrawExtendGraph(CX - drawW / 2, 60, CX + drawW / 2, 60 + drawH, imgTitle_, TRUE);
 	}
 
-	// 点滅
 	// Menu
 	const char* items[2] = { "GAME START", "GAME EXIT" };
+	const int barW = 420;
+	const int barH = 56;
 	const int menuY = 400;
-	const int menuStep = 65;
+	const int menuStep = 80;
 
 	for (int i = 0; i < 2; i++)
 	{
-		bool sel = (select_ == i);
-		unsigned int col = sel ? GetColor(200, 240, 255) : GetColor(55, 95, 140);
-		int iw = GetDrawStringWidthToHandle(items[i], (int)strlen(items[i]), fontSub_);
-		int ix = CX - iw / 2;
-		int iy = menuY + i * menuStep;
-
-		if (sel)
-		{
-			SetDrawBlendMode(DX_BLENDMODE_ADD, 55);
-			DrawStringToHandle(ix - 2, iy, items[i], GetColor(0, 180, 255), fontSub_);
-			DrawStringToHandle(ix + 2, iy, items[i], GetColor(0, 180, 255), fontSub_);
-			SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
-			DrawStringToHandle(ix - 32, iy, ">", GetColor(0, 220, 255), fontSub_);
-		}
-
-		DrawStringToHandle(ix, iy, items[i], col, fontSub_);
+		RisingUI::DrawMenuItem(
+			CX - barW / 2 - RisingUI::SKEW / 2, menuY + i * menuStep,
+			barW, barH, items[i], fontSub_, anim_[i], select_ == i, timer_);
 	}
 }

@@ -308,5 +308,8 @@
     <FxCompile Include="Src\Shader\Vertex\WaterPS.hlsl" />
     <FxCompile Include="Src\Shader\Vertex\GatePS.hlsl" />
     <FxCompile Include="Src\Shader\Vertex\GateVS.hlsl" />
+    <FxCompile Include="Src\Shader\PostEffect\SkyPS.hlsl" />
+    <FxCompile Include="Src\Shader\Vertex\BloodPS.hlsl" />
+    <FxCompile Include="Src\Shader\Vertex\BloodVS.hlsl" />
   </ItemGroup>
 </Project>

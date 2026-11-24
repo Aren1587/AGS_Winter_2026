@@ -34,10 +34,7 @@
 
 namespace MeshCut
 {
-    // ============================================================
     // メッシュ
-    // ============================================================
-
     struct Mesh
     {
         std::vector<VECTOR> verts;
@@ -52,14 +49,16 @@ namespace MeshCut
         // 色をそのまま持ってきたもの)。verts と同じ数だけあるか、空(色情報なし)のどちらか。
         std::vector<COLOR_U8> colors;
 
+        // 頂点ごとの「切断面のフタか」フラグ (1 = フタの頂点)。
+        // verts と同じ数だけあるか、空(フタなし)のどちらか。
+        // 3頂点すべて 1 の面がフタの面で、別の色で描画される。
+        std::vector<unsigned char> capFlags;
+
         // 追加: 描画用の頂点 (3頂点 × 面数。破片のローカル座標)
         std::vector<VERTEX3D> drawVerts;
     };
 
-    // ============================================================
     // 重複頂点をまとめる
-    // ============================================================
-
     inline Mesh Weld(const Mesh& src, float tol = 1e-4f)
     {
         using Key = std::tuple<long long, long long, long long>;
@@ -125,10 +124,7 @@ namespace MeshCut
         return out;
     }
 
-    // ============================================================
     // MV1 → Mesh
-    // ============================================================
-
     inline Mesh FromMV1(int modelHandle)
     {
         MV1SetupReferenceMesh(modelHandle, -1, TRUE);
@@ -182,10 +178,7 @@ namespace MeshCut
 
     namespace detail
     {
-        // ========================================================
         // 切断線をつなげてループにする
-        // ========================================================
-
         inline std::vector<std::vector<int>> Chain(const std::vector<std::pair<int, int>>& edges)
         {
             std::unordered_map<int, int> next;
@@ -240,15 +233,13 @@ namespace MeshCut
             return loops;
         }
 
-        // ========================================================
         // 使用されていない頂点を削除
-        // ========================================================
-
         inline Mesh Compact(
             const std::vector<VECTOR>& verts,
             const std::vector<COLOR_U8>& colors,
             const std::vector<float>& u,
             const std::vector<float>& v,
+            const std::vector<unsigned char>& caps,
             const std::vector<std::array<int, 3>>& faces,
             int textureHandle)
         {
@@ -279,6 +270,9 @@ namespace MeshCut
 
                         out.v.push_back(v[index]);
 
+                        // フタフラグ
+                        out.capFlags.push_back(caps[index]);
+
                         // 色
                         if (hasColor)
                         {
@@ -305,7 +299,7 @@ namespace MeshCut
     // outPos : 法線方向側
     // outNeg : 法線と反対側
     // ============================================================
-
+    
     inline void Cut(
         const Mesh& src,
         VECTOR origin,
@@ -317,10 +311,7 @@ namespace MeshCut
     {
         normal = VNorm(normal);
 
-        // --------------------------------------------------------
         // 各頂点が平面のどちら側にあるか
-        // --------------------------------------------------------
-
         std::vector<float> distance(src.verts.size());
 
         for (size_t i = 0; i < distance.size(); ++i)
@@ -333,10 +324,7 @@ namespace MeshCut
             }
         }
 
-        // --------------------------------------------------------
         // 頂点 (色は src に無ければ空のまま)
-        // --------------------------------------------------------
-
         std::vector<VECTOR> verts = src.verts;
 
         std::vector<COLOR_U8> colors = src.colors;
@@ -344,6 +332,11 @@ namespace MeshCut
         std::vector<float> u = src.u;
 
         std::vector<float> v = src.v;
+
+        // フタの頂点フラグ (src に無ければ全部 0)
+        std::vector<unsigned char> caps = src.capFlags;
+
+        caps.resize(src.verts.size(), 0);
 
         bool hasColor = !colors.empty();
 
@@ -404,6 +397,9 @@ namespace MeshCut
                 u.push_back(newU);
                 v.push_back(newV);
 
+                // 両端がフタの頂点ならフタ上の点 (前回の切断面をさらに切った場合)
+                caps.push_back((unsigned char)(caps[a] && caps[b]));
+
                 if (hasColor)
                 {
                     colors.push_back(LerpColor( src.colors[a], src.colors[b], t));
@@ -416,10 +412,7 @@ namespace MeshCut
                 return index;
             };
 
-        // --------------------------------------------------------
         // 切断後の面
-        // --------------------------------------------------------
-
         std::vector<std::array<int, 3>> positiveFaces;
 
         std::vector<std::array<int, 3>> negativeFaces;
@@ -427,10 +420,7 @@ namespace MeshCut
         // 切断面の辺
         std::vector<std::pair<int, int>> cutEdges;
 
-        // --------------------------------------------------------
         // 全三角形を処理
-        // --------------------------------------------------------
-
         for (const auto& triangle : src.faces)
         {
             bool side[3] =
@@ -461,10 +451,7 @@ namespace MeshCut
                 continue;
             }
 
-            // ----------------------------------------------------
             // 平面をまたいでいる三角形
-            // ----------------------------------------------------
-
             int loneIndex = 0;
 
             for (int i = 0; i < 3; ++i)
@@ -529,10 +516,7 @@ namespace MeshCut
             }
         }
 
-        // --------------------------------------------------------
         // 切断面を作る
-        // --------------------------------------------------------
-
         if (cap && !cutEdges.empty())
         {
             auto AddCaps =
@@ -560,10 +544,35 @@ namespace MeshCut
 
                         centerV /= (float)loop.size();
 
+                        // 側面と頂点を共有すると色・法線が混ざるので、
+                        // 輪の頂点をフタ専用に複製する (複製した頂点はフタフラグ付き)
+                        std::vector<int> capLoop(loop.size());
+
+                        for (size_t i = 0; i < loop.size(); ++i)
+                        {
+                            const int original = loop[i];
+
+                            verts.push_back(verts[original]);
+
+                            u.push_back(u[original]);
+                            v.push_back(v[original]);
+
+                            caps.push_back(1);
+
+                            if (hasColor)
+                            {
+                                colors.push_back(colors[original]);
+                            }
+
+                            capLoop[i] = (int)verts.size() - 1;
+                        }
+
                         verts.push_back(center);
 
                         u.push_back(centerU);
                         v.push_back(centerV);
+
+                        caps.push_back(1);
 
                         if (hasColor)
                         {
@@ -594,8 +603,8 @@ namespace MeshCut
                         {
                             output.push_back({
                                     centerIndex,
-                                    loop[i],
-                                    loop[(i + 1) % loop.size()]
+                                    capLoop[i],
+                                    capLoop[(i + 1) % capLoop.size()]
                                 });
                         }
                     }
@@ -613,19 +622,13 @@ namespace MeshCut
             AddCaps(detail::Chain(cutEdges), negativeFaces);
         }
 
-        // --------------------------------------------------------
         // 余分な頂点を整理
-        // --------------------------------------------------------
+        outPos = detail::Compact(verts, colors, u, v, caps, positiveFaces, src.textureHandle);
 
-        outPos = detail::Compact(verts, colors, u, v, positiveFaces, src.textureHandle);
-
-        outNeg = detail::Compact(verts, colors, u, v, negativeFaces, src.textureHandle);
+        outNeg = detail::Compact(verts, colors, u, v, caps, negativeFaces, src.textureHandle);
     }
 
-    // ============================================================
     // メッシュの体積
-    // ============================================================
-
     inline float SignedVolume(const Mesh& mesh)
     {
         double volume = 0.0;

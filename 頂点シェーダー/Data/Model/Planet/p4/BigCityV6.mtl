@@ -1,0 +1,66 @@
+newmtl Road
+Ka 0.6 0.6 0.6
+Kd 1 1 1
+Ks 0 0 0
+map_Kd Big_Road.png
+
+newmtl Concrete
+Ka 0.6 0.6 0.6
+Kd 1 1 1
+Ks 0 0 0
+map_Kd Big_Concrete.png
+
+newmtl Glass
+Ka 0.6 0.6 0.6
+Kd 1 1 1
+Ks 0 0 0
+map_Kd Big_Glass.png
+
+newmtl MidFacade
+Ka 0.6 0.6 0.6
+Kd 1 1 1
+Ks 0 0 0
+map_Kd Big_MidFacade.png
+
+newmtl Roof
+Ka 0.6 0.6 0.6
+Kd 1 1 1
+Ks 0 0 0
+map_Kd Big_Roof.png
+
+newmtl Metal
+Ka 0.6 0.6 0.6
+Kd 1 1 1
+Ks 0 0 0
+map_Kd Big_Metal.png
+
+newmtl Paint
+Ka 0.6 0.6 0.6
+Kd 1 1 1
+Ks 0 0 0
+map_Kd Big_Paint.png
+
+newmtl Tank
+Ka 0.6 0.6 0.6
+Kd 1 1 1
+Ks 0 0 0
+map_Kd Big_Tank.png
+
+newmtl Grass
+Ka 0.6 0.6 0.6
+Kd 1 1 1
+Ks 0 0 0
+map_Kd Big_Grass.png
+
+newmtl Foliage
+Ka 0.6 0.6 0.6
+Kd 1 1 1
+Ks 0 0 0
+map_Kd Big_Foliage.png
+
+newmtl Bark
+Ka 0.6 0.6 0.6
+Kd 1 1 1
+Ks 0 0 0
+map_Kd Big_Bark.png
+

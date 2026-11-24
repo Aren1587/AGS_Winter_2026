@@ -78,7 +78,7 @@ private:
 
 	void RemoveEnemies(void);
 
-	// ---------- •`‰æ ----------
+	// •`‰æ
 	void DrawWorld(void);
 	void DrawWeakPoints(void) const;
 	void DrawHitFlash(void) const;

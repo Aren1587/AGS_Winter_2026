@@ -33,4 +33,10 @@ private:
 	bool isExit_;
 	bool isGameScene_;
 	bool showTitleOption_;
+
+	// Metal Gear Rising style menu
+	int fontHead_ = -1;
+	int fontItem_ = -1;
+	int timer_ = 0;
+	float anim_[3] = { 0.0f, 0.0f, 0.0f };   // selected bar animation per item (0..1)
 };

@@ -311,8 +311,27 @@ void MeshCutter::Orthonormalize(MATRIX& m)
 
 void MeshCutter::Draw()
 {
+    // 破片の明るさ補正 (頂点色 x diffuseScale_ + emissive_)
+    MATERIALPARAM mat = {};
+    mat.Diffuse  = GetColorF(diffuseScale_, diffuseScale_, diffuseScale_, 1.0f);
+    mat.Ambient  = GetColorF(1.0f, 1.0f, 1.0f, 1.0f);
+    mat.Specular = GetColorF(0.0f, 0.0f, 0.0f, 0.0f);
+    mat.Emissive = GetColorF(emissive_, emissive_, emissive_, 0.0f);
+    mat.Power    = 1.0f;
+    SetMaterialParam(mat);
+    SetMaterialUseVertDifColor(TRUE);
+
     for (const auto& piece : pieces_)
         DrawPiece(piece);
+
+    // 他の描画に影響しないよう標準値に戻す
+    MATERIALPARAM def = {};
+    def.Diffuse  = GetColorF(1.0f, 1.0f, 1.0f, 1.0f);
+    def.Ambient  = GetColorF(1.0f, 1.0f, 1.0f, 1.0f);
+    def.Specular = GetColorF(0.0f, 0.0f, 0.0f, 0.0f);
+    def.Emissive = GetColorF(0.0f, 0.0f, 0.0f, 0.0f);
+    def.Power    = 1.0f;
+    SetMaterialParam(def);
 
     // 他の描画に影響しないよう単位行列に戻す
     MATRIX identity = MGetIdent();
@@ -345,13 +364,31 @@ void MeshCutter::BuildDrawCache(Piece& piece) const
 
         v.u = m.u[i];  v.v = m.v[i];
         v.su = v.sv = 0.0f;
-        v.dif = hasColor ? GetColorU8(m.colors[i].r, m.colors[i].g, m.colors[i].b, 255)
+        const bool isCap = i < m.capFlags.size() && m.capFlags[i];
+
+        v.dif = isCap ? GetColorU8(capColor_[0], capColor_[1], capColor_[2], 255)
+            : hasColor ? GetColorU8(m.colors[i].r, m.colors[i].g, m.colors[i].b, 255)
             : GetColorU8(fb[0], fb[1], fb[2], 255);
         v.spc = GetColorU8(0, 0, 0, 0);                // ハイライトなし
     }
 
     piece.drawVerts.clear();
     piece.drawIdx.clear();
+    piece.capVerts.clear();
+
+    // フタの面 (3頂点すべてがフタ頂点) は別リストへ分ける
+    auto IsCapFace = [&m](const std::array<int, 3>& f)
+        {
+            if (m.capFlags.empty())
+                return false;
+
+            return m.capFlags[f[0]] && m.capFlags[f[1]] && m.capFlags[f[2]];
+        };
+
+    for (const auto& f : m.faces)
+        if (IsCapFace(f))
+            for (int k = 0; k < 3; k++)
+                piece.capVerts.push_back(vs[f[k]]);
 
     if (vs.size() <= 65535)
     {
@@ -360,16 +397,18 @@ void MeshCutter::BuildDrawCache(Piece& piece) const
 
         piece.drawIdx.reserve(m.faces.size() * 3);
         for (const auto& f : m.faces)
-            for (int k = 0; k < 3; k++)
-                piece.drawIdx.push_back(static_cast<unsigned short>(f[k]));
+            if (!IsCapFace(f))
+                for (int k = 0; k < 3; k++)
+                    piece.drawIdx.push_back(static_cast<unsigned short>(f[k]));
     }
     else
     {
         // 頂点が多すぎてインデックスが ushort に収まらない場合は三角形リストに展開
         piece.drawVerts.reserve(m.faces.size() * 3);
         for (const auto& f : m.faces)
-            for (int k = 0; k < 3; k++)
-                piece.drawVerts.push_back(vs[f[k]]);
+            if (!IsCapFace(f))
+                for (int k = 0; k < 3; k++)
+                    piece.drawVerts.push_back(vs[f[k]]);
     }
 }
 
@@ -379,7 +418,7 @@ void MeshCutter::BuildDrawCache(Piece& piece) const
 
 void MeshCutter::DrawPiece(const Piece& piece)
 {
-    if (piece.drawVerts.empty())
+    if (piece.drawVerts.empty() && piece.capVerts.empty())
         return;
 
     // フェード (寿命の最後の fadeTime_ の間だけ半透明にする)
@@ -396,18 +435,26 @@ void MeshCutter::DrawPiece(const Piece& piece)
     MATRIX world = MMult(piece.rot, MGetTranslate(piece.pos));
     SetTransformToWorld(&world);
 
-    if (!piece.drawIdx.empty())
+    if (!piece.drawIdx.empty() && !piece.drawVerts.empty())
     {
         DrawPolygonIndexed3D(
             piece.drawVerts.data(), (int)piece.drawVerts.size(),
             piece.drawIdx.data(), (int)(piece.drawIdx.size() / 3),
             piece.mesh.textureHandle, TRUE);
     }
-    else
+    else if (!piece.drawVerts.empty())
     {
         DrawPolygon3D(
             piece.drawVerts.data(), (int)(piece.drawVerts.size() / 3),
             piece.mesh.textureHandle, TRUE);
+    }
+
+    // 切断面はテクスチャなしの単色で描く
+    if (!piece.capVerts.empty())
+    {
+        DrawPolygon3D(
+            piece.capVerts.data(), (int)(piece.capVerts.size() / 3),
+            DX_NONE_GRAPH, FALSE);
     }
 
     if (alpha < 255) SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);   // 描画の最後で戻す
@@ -464,6 +511,14 @@ void MeshCutter::SetPushSpeed(float speed)
 void MeshCutter::SetCapEnabled(bool enabled)
 {
     capEnabled_ = enabled;
+}
+
+void MeshCutter::SetCapColor(int r, int g, int b)
+{
+    capColor_ = { r, g, b };
+
+    for (auto& piece : pieces_)
+        BuildDrawCache(piece);
 }
 
 // ================================================================
@@ -646,3 +701,9 @@ MeshCutter::Piece MeshCutter::MakePiece(MeshCut::Mesh&& mesh, VECTOR vel, VECTOR
 
 void MeshCutter::SetLifetime(float frames) { lifetime_ = frames; }
 void MeshCutter::SetFadeTime(float frames) { fadeTime_ = frames; }
+
+void MeshCutter::SetBrightness(float diffuseScale, float emissive)
+{
+    diffuseScale_ = diffuseScale;
+    emissive_ = emissive;
+}

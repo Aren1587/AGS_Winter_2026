@@ -24,6 +24,7 @@ public:
     void Release();
 
     void TakeDamage(int damage);
+    void AddCollider(std::weak_ptr<Collider> collider);
     void Separate(const VECTOR& offset);
     bool IsDead() const { return isDead_; }
     bool IsRemovable() const;   // 消してよい状態か（管理側で使う）
@@ -79,6 +80,8 @@ private:
 
     float rotSpeed;
 
+    float jumpPow_ = 0.0f;   // 縦方向の速度(重力)
+
     int coreFrame_;
     VECTOR corePos_;
 
@@ -94,6 +97,7 @@ private:
     void   FacePlayer();
 
     void EnemyMove();
+    void ApplyGravity();
 
     void MeshInit();
 

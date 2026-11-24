@@ -193,18 +193,18 @@ void Camera::ProcessRot(void)
 	if (ins.IsNew(KEY_INPUT_RIGHT))
 	{
 		// ‰E‰ñ“]
-		angles_.y += AsoUtility::Deg2RadF(1.0f);
+		angles_.y += AsoUtility::Deg2RadF(2.0f);
 	}
 	if (ins.IsNew(KEY_INPUT_LEFT))
 	{
 		// ¶‰ñ“]
-		angles_.y += AsoUtility::Deg2RadF(-1.0f);
+		angles_.y += AsoUtility::Deg2RadF(-2.0f);
 	}
 
 	// ã‰ñ“]
 	if (ins.IsNew(KEY_INPUT_UP))
 	{
-		angles_.x += AsoUtility::Deg2RadF(1.0f);
+		angles_.x += AsoUtility::Deg2RadF(2.0f);
 		if (angles_.x > LIMIT_X_UP_RAD)
 		{
 			angles_.x = LIMIT_X_UP_RAD;
@@ -214,7 +214,7 @@ void Camera::ProcessRot(void)
 	// ‰º‰ñ“]
 	if (ins.IsNew(KEY_INPUT_DOWN))
 	{
-		angles_.x += AsoUtility::Deg2RadF(-1.0f);
+		angles_.x += AsoUtility::Deg2RadF(-2.0f);
 		if (angles_.x < -LIMIT_X_DW_RAD)
 		{
 			angles_.x = -LIMIT_X_DW_RAD;
