@@ -17,11 +17,9 @@ Sword::~Sword()
 
 void Sword::Init()
 {
-    transform_.SetModel(ResourceManager::GetInstance().LoadModelDuplicate(
-        ResourceManager::SRC::SWORD));
+    transform_.SetModel(ResourceManager::GetInstance().LoadModelDuplicate(ResourceManager::SRC::SWORD));
     transform_.scl = VScale(AsoUtility::VECTOR_ONE, 0.1f);
-    transform_.quaRotLocal = 
-        Quaternion::Euler({ AsoUtility::Deg2RadF(180.0f), 0.0f, 0.0f });
+    transform_.quaRotLocal = Quaternion::Euler({ AsoUtility::Deg2RadF(180.0f), 0.0f, 0.0f });
     transform_.Update();
 }
 

@@ -12,7 +12,7 @@ namespace
 	constexpr float PI = 3.14159265f;
 
 	// ŒŒ‚µ‚Ô‚«
-	constexpr int   BLOOD_NUM = 10;
+	constexpr int   BLOOD_NUM = 100;
 	constexpr float BLOOD_SPEED_MIN = 5.0f;
 	constexpr float BLOOD_SPEED_MAX = 22.0f;
 	constexpr float BLOOD_SIZE_MIN = 1.5f;
