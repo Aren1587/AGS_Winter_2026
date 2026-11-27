@@ -43,6 +43,7 @@ public:
 		NEW_PLAYER,
 		SWORD,
 		LOCKON,
+		CUT_SECTION,
 	};
 
 	// 明示的にインステンスを生成する

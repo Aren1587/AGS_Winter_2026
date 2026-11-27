@@ -1,6 +1,8 @@
 #pragma once
 
 #include <memory>
+#include <map>
+#include <functional>
 #include "../MeshCutter/MeshCutter.h"
 #include "Common/Transform.h"
 
@@ -76,6 +78,11 @@ private:
 
     Transform transform_;
 
+    // ó‘Ô‘JˆÚ‚Ì‰Šú‰»ˆ—
+    std::map<STATE, std::function<void(void)>> stateChanges_;
+    // ó‘Ô‚²‚Æ‚ÌXVˆ—(ChangeXxx ‚Å·‚µ‘Ö‚¦‚é)
+    std::function<void(void)> stateUpdate_;
+
     bool isCut_;
 
     float rotSpeed;
@@ -86,12 +93,21 @@ private:
     VECTOR corePos_;
 
     void ChangeState(STATE state);
+    void ChangeIdle();
+    void ChangeChase();
+    void ChangeWindUp();
+    void ChangeAttack();
+    void ChangeCooldown();
+    void ChangeDamage();
+    void ChangeDead();
 
     void UpdateIdle();
     void UpdateChase();
     void UpdateWindup();
     void UpdateAttack();
     void UpdateCooldown();
+    void UpdateDamage();
+    void UpdateDead();
 
     VECTOR DirToPlayer(float& dist) const;
     void   FacePlayer();

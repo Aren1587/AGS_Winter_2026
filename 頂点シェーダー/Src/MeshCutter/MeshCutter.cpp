@@ -366,7 +366,10 @@ void MeshCutter::BuildDrawCache(Piece& piece) const
         v.su = v.sv = 0.0f;
         const bool isCap = i < m.capFlags.size() && m.capFlags[i];
 
-        v.dif = isCap ? GetColorU8(capColor_[0], capColor_[1], capColor_[2], 255)
+        // テクスチャを貼るフタは、画像の色がそのまま出るように白にする
+        v.dif = isCap ? (capTexture_ >= 0
+                ? GetColorU8(255, 255, 255, 255)
+                : GetColorU8(capColor_[0], capColor_[1], capColor_[2], 255))
             : hasColor ? GetColorU8(m.colors[i].r, m.colors[i].g, m.colors[i].b, 255)
             : GetColorU8(fb[0], fb[1], fb[2], 255);
         v.spc = GetColorU8(0, 0, 0, 0);                // ハイライトなし
@@ -389,6 +392,12 @@ void MeshCutter::BuildDrawCache(Piece& piece) const
         if (IsCapFace(f))
             for (int k = 0; k < 3; k++)
                 piece.capVerts.push_back(vs[f[k]]);
+
+    // 赤い光の面 (フタと同じ形で色だけ変える)
+    piece.glowVerts = piece.capVerts;
+
+    for (auto& v : piece.glowVerts)
+        v.dif = GetColorU8(255, 20, 0, 255);
 
     if (vs.size() <= 65535)
     {
@@ -449,15 +458,38 @@ void MeshCutter::DrawPiece(const Piece& piece)
             piece.mesh.textureHandle, TRUE);
     }
 
-    // 切断面はテクスチャなしの単色で描く
+    // 切断面は capTexture_ があれば貼り、なければ capColor_ の単色で描く
     if (!piece.capVerts.empty())
     {
+        const bool textured = capTexture_ >= 0;
+
+        // テクスチャありのときはライティングを切る
+        // (明るさ補正で画像が白飛びしたり、影側で黒くなったりしないように)
+        if (textured) SetUseLighting(FALSE);
+
         DrawPolygon3D(
             piece.capVerts.data(), (int)(piece.capVerts.size() / 3),
-            DX_NONE_GRAPH, FALSE);
+            textured ? capTexture_ : DX_NONE_GRAPH, FALSE);
+
+        if (textured) SetUseLighting(TRUE);
     }
 
-    if (alpha < 255) SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);   // 描画の最後で戻す
+    // 斬った直後は断面を真っ赤にして、時間とともに薄くする
+    if (!piece.glowVerts.empty() && piece.age < glowTime_)
+    {
+        const float rate = 1.0f - piece.age / glowTime_;   // 1 → 0
+
+        SetUseLighting(FALSE);
+        SetDrawBlendMode(DX_BLENDMODE_ALPHA, static_cast<int>(alpha * rate));
+
+        DrawPolygon3D(
+            piece.glowVerts.data(), (int)(piece.glowVerts.size() / 3),
+            DX_NONE_GRAPH, FALSE);
+
+        SetUseLighting(TRUE);
+    }
+
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);   // 描画の最後で戻す
 }
 
 // ================================================================
@@ -516,6 +548,14 @@ void MeshCutter::SetCapEnabled(bool enabled)
 void MeshCutter::SetCapColor(int r, int g, int b)
 {
     capColor_ = { r, g, b };
+
+    for (auto& piece : pieces_)
+        BuildDrawCache(piece);
+}
+
+void MeshCutter::SetCapTexture(int handle)
+{
+    capTexture_ = handle;
 
     for (auto& piece : pieces_)
         BuildDrawCache(piece);

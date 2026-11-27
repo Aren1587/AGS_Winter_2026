@@ -527,22 +527,29 @@ namespace MeshCut
                     {
                         VECTOR center = VGet(0, 0, 0);
 
-                        float centerU = 0.0f;
-                        float centerV = 0.0f;
-
                         for (int index : loop)
                         {
                             center = VAdd(center, verts[index]);
-
-                            centerU += u[index];
-                            centerV += v[index];
                         }
 
                         center = VScale(center, 1.0f / (float)loop.size());
 
-                        centerU /= (float)loop.size();
+                        // フタのUVは切断平面への投影で作る。
+                        // 輪の中心が画像の中央 (0.5, 0.5)、一番遠い点が画像の端に届く大きさ
+                        const VECTOR ref = std::fabs(normal.y) < 0.9f
+                            ? VGet(0, 1, 0)
+                            : VGet(1, 0, 0);
 
-                        centerV /= (float)loop.size();
+                        const VECTOR axisU = VNorm(VCross(ref, normal));
+
+                        const VECTOR axisV = VCross(axisU, normal);
+
+                        float radius = 1e-6f;
+
+                        for (int index : loop)
+                        {
+                            radius = std::fmax(radius, VSize(VSub(verts[index], center)));
+                        }
 
                         // 側面と頂点を共有すると色・法線が混ざるので、
                         // 輪の頂点をフタ専用に複製する (複製した頂点はフタフラグ付き)
@@ -554,8 +561,10 @@ namespace MeshCut
 
                             verts.push_back(verts[original]);
 
-                            u.push_back(u[original]);
-                            v.push_back(v[original]);
+                            const VECTOR d = VSub(verts[original], center);
+
+                            u.push_back(0.5f + VDot(d, axisU) / (radius * 2.0f));
+                            v.push_back(0.5f + VDot(d, axisV) / (radius * 2.0f));
 
                             caps.push_back(1);
 
@@ -569,8 +578,8 @@ namespace MeshCut
 
                         verts.push_back(center);
 
-                        u.push_back(centerU);
-                        v.push_back(centerV);
+                        u.push_back(0.5f);
+                        v.push_back(0.5f);
 
                         caps.push_back(1);
 

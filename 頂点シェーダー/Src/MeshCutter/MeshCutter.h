@@ -64,6 +64,9 @@ public:
 
         // 切断面(フタ)だけの三角形リスト。テクスチャなし・capColor_ 単色で描く
         std::vector<VERTEX3D> capVerts;
+
+        // 斬った直後の赤い光。capVerts と同じ形で色だけ赤く、上に重ねて描く
+        std::vector<VERTEX3D> glowVerts;
     };
 
     // 破片が消えるまでの時間 (60fps なら 60 で1秒)。0 以下なら消えない (既定 0)
@@ -132,6 +135,9 @@ public:
 
     // 切断面の色 (既定は明るいオレンジ)。呼ぶと既存の破片にも反映される
     void SetCapColor(int r, int g, int b);
+
+    // 切断面に貼るテクスチャ。-1 なら貼らずに SetCapColor の単色で描く (既定 -1)
+    void SetCapTexture(int handle);
 
     // ============================================================
     // 回転の設定
@@ -244,6 +250,12 @@ private:
 
     // 切断面の色
     std::array<int, 3> capColor_ = { 255, 120, 40 };
+
+    // 切断面のテクスチャ (-1 ならなし)。解放は読み込んだ側で行う
+    int capTexture_ = -1;
+
+    // 斬った直後に断面が赤く光り、薄れて消えるまでの時間 (60fps なら 60 で1秒)
+    float glowTime_ = 60.0f;
 
     // 回転
     bool rotationEnabled_ = true;

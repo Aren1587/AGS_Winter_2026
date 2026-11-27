@@ -57,6 +57,7 @@
     <ClCompile Include="Src\Object\Sword.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Src\Common\RisingUI.h" />
     <ClInclude Include="Src\Manager\Padinput.h" />
     <ClInclude Include="Src\Scene\GameOverScene.h" />
     <ClInclude Include="Src\Scene\PauseScene.h" />

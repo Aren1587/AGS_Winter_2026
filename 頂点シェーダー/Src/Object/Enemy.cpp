@@ -62,6 +62,14 @@ Enemy::Enemy(Player& player)
     invincibleTimer_(0),
     isDead_(false)
 {
+    // 状態管理
+    stateChanges_.emplace(STATE::IDLE, std::bind(&Enemy::ChangeIdle, this));
+    stateChanges_.emplace(STATE::CHASE, std::bind(&Enemy::ChangeChase, this));
+    stateChanges_.emplace(STATE::WINDUP, std::bind(&Enemy::ChangeWindUp, this));
+    stateChanges_.emplace(STATE::ATTACK, std::bind(&Enemy::ChangeAttack, this));
+    stateChanges_.emplace(STATE::COOLDOWN, std::bind(&Enemy::ChangeCooldown, this));
+    stateChanges_.emplace(STATE::DAMAGE, std::bind(&Enemy::ChangeDamage, this));
+    stateChanges_.emplace(STATE::DEAD, std::bind(&Enemy::ChangeDead, this));
 }
 
 Enemy::~Enemy()
@@ -90,7 +98,8 @@ void Enemy::Init(const VECTOR& vec)
     animationController_->Add(ANIM_TYPE::ATTACK, path + "Punching.mv1", 50.0f);
     animationController_->Add(ANIM_TYPE::ATTACK_IDOL, path + "Fight Idle.mv1", 50.0f);
 
-    animationController_->Play(ANIM_TYPE::IDOL);
+    // 初期状態(stateUpdate_ の設定と待機アニメ再生)
+    ChangeState(STATE::IDLE);
 
     MV1SetDifColorScale(transform_.modelId, GetColorF(2.0f, 2.0f, 2.0f, 1.0f));
     const int matNum = MV1GetMaterialNum(transform_.modelId);
@@ -111,21 +120,7 @@ void Enemy::Update()
 
     if (invincibleTimer_ > 0) --invincibleTimer_;
 
-    switch (state_)
-    {
-    case STATE::IDLE:     UpdateIdle();     break;
-    case STATE::CHASE:    UpdateChase();    break;
-    case STATE::WINDUP:   UpdateWindup();   break;
-    case STATE::ATTACK:   UpdateAttack();   break;
-    case STATE::COOLDOWN: UpdateCooldown(); break;
-    case STATE::DAMAGE:
-        if (--stateTimer_ <= 0)
-            ChangeState(IsDetectPlayer() ? STATE::CHASE : STATE::IDLE);
-        break;
-    case STATE::DEAD:
-        if (stateTimer_ > 0) --stateTimer_;
-        break;
-    }
+    stateUpdate_();
 
     corePos_ = MV1GetFramePosition(transform_.modelId, coreFrame_);
     transform_.Update();
@@ -134,40 +129,65 @@ void Enemy::Update()
 
 void Enemy::ChangeState(STATE state)
 {
+    // 状態変更
     state_ = state;
-    switch (state_)
-    {
-    case STATE::IDLE:
-        animationController_->Play(ANIM_TYPE::IDOL);
-        break;
-    case STATE::CHASE:
-        animationController_->Play(ANIM_TYPE::RUN);
-        break;
-    case STATE::WINDUP:
-        stateTimer_ = WINDUP_FRAME;
-        animationController_->Play(ANIM_TYPE::ATTACK_IDOL);
-        break;
-    case STATE::ATTACK:
-        stateTimer_ = ATTACK_FRAME;
-        hitDone_ = false;
-        float dist;
-        attackDir_ = DirToPlayer(dist);                // 突進方向はここで固定
-        animationController_->Play(ANIM_TYPE::ATTACK);
-        break;
-    case STATE::COOLDOWN:
-        stateTimer_ = COOLDOWN_FRAME + GetRand(COOLDOWN_RAND);
-        animationController_->Play(ANIM_TYPE::ATTACK_IDOL);
-        break;
-    case STATE::DAMAGE:
-        stateTimer_ = DAMAGE_STUN_FRAME;
-        animationController_->Play(ANIM_TYPE::IDOL);   // 被弾アニメがあれば差し替え
-        break;
-    case STATE::DEAD:
-        stateTimer_ = DEAD_FRAME;
-        isDead_ = true;
-        animationController_->Play(ANIM_TYPE::IDOL);   // 倒れるアニメがあれば差し替え
-        break;
-    }
+
+    // 各状態遷移の初期処理
+    stateChanges_[state_]();
+}
+
+void Enemy::ChangeIdle()
+{
+    stateUpdate_ = std::bind(&Enemy::UpdateIdle, this);
+    animationController_->Play(ANIM_TYPE::IDOL);
+}
+
+void Enemy::ChangeChase()
+{
+    stateUpdate_ = std::bind(&Enemy::UpdateChase, this);
+    animationController_->Play(ANIM_TYPE::RUN);
+}
+
+void Enemy::ChangeWindUp()
+{
+    stateUpdate_ = std::bind(&Enemy::UpdateWindup, this);
+    stateTimer_ = WINDUP_FRAME;
+    animationController_->Play(ANIM_TYPE::ATTACK_IDOL);
+}
+
+void Enemy::ChangeAttack()
+{
+    stateUpdate_ = std::bind(&Enemy::UpdateAttack, this);
+    stateTimer_ = ATTACK_FRAME;
+    hitDone_ = false;
+
+    // 突進方向はここで固定
+    float dist;
+    attackDir_ = DirToPlayer(dist);
+
+    animationController_->Play(ANIM_TYPE::ATTACK);
+}
+
+void Enemy::ChangeCooldown()
+{
+    stateUpdate_ = std::bind(&Enemy::UpdateCooldown, this);
+    stateTimer_ = COOLDOWN_FRAME + GetRand(COOLDOWN_RAND);
+    animationController_->Play(ANIM_TYPE::ATTACK_IDOL);
+}
+
+void Enemy::ChangeDamage()
+{
+    stateUpdate_ = std::bind(&Enemy::UpdateDamage, this);
+    stateTimer_ = DAMAGE_STUN_FRAME;
+    animationController_->Play(ANIM_TYPE::IDOL);   // 被弾アニメがあれば差し替え
+}
+
+void Enemy::ChangeDead()
+{
+    stateUpdate_ = std::bind(&Enemy::UpdateDead, this);
+    stateTimer_ = DEAD_FRAME;
+    isDead_ = true;
+    animationController_->Play(ANIM_TYPE::IDOL);   // 倒れるアニメがあれば差し替え
 }
 
 void Enemy::UpdateIdle()
@@ -227,6 +247,19 @@ void Enemy::UpdateCooldown()
     {
         ChangeState(IsDetectPlayer() ? STATE::CHASE : STATE::IDLE);
     }
+}
+
+void Enemy::UpdateDamage()
+{
+    if (--stateTimer_ <= 0)
+    {
+        ChangeState(IsDetectPlayer() ? STATE::CHASE : STATE::IDLE);
+    }
+}
+
+void Enemy::UpdateDead()
+{
+    if (stateTimer_ > 0) --stateTimer_;
 }
 
 VECTOR Enemy::DirToPlayer(float& dist) const
@@ -291,9 +324,12 @@ void Enemy::MeshInit()
 {
     cutter_.SetMesh(MeshCut::FromMV1(transform_.modelId));
     cutter_.SetGravity(GRAVITY);
+
+    // 切断面の画像 (ファイルが無ければ単色)
+    cutter_.SetCapTexture(ResourceManager::GetInstance().Load(ResourceManager::SRC::CUT_SECTION).handleId_);
     cutter_.SetBrightness(2.0f, 0.4f);   // Init() の DifColorScale / EmiColor と同じ値
     cutter_.SetFloorFromMesh();
-    //cutter_.SetLifetime(PIECE_LIFETIME);
+
     cutter_.SetLifetime(PIECE_FADE);
 }
 
@@ -351,11 +387,6 @@ void Enemy::Draw()
         }
     }
 
-    if (!isCut_ && !isDead_)
-    {
-        //DrawDetectRange();
-    }
-
     DrawSphere3D(corePos_, 10, 12, 0xffffff, 0xffffff, true);
 }
 
@@ -369,6 +400,7 @@ void Enemy::Separate(const VECTOR& offset)
     if (isCut_ || isDead_) return;
     transform_.pos = VAdd(transform_.pos, offset);
 }
+
 void Enemy::TakeDamage(int damage)
 {
     if (isCut_ || isDead_ || invincibleTimer_ > 0) return;
@@ -381,12 +413,11 @@ void Enemy::TakeDamage(int damage)
         ChangeState(STATE::DEAD);
         return;
     }
-    ChangeState(STATE::DAMAGE);   // 溜めや攻撃は中断される
+    ChangeState(STATE::DAMAGE);
 }
 
 bool Enemy::IsRemovable() const
 {
-    // カット済み: 破片がすべて寿命で消えたら削除してよい
     if (isCut_)
     {
         return cutter_.GetPieceCount() == 0;

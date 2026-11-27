@@ -234,6 +234,15 @@ void Player::ChangeStatePlay(void)
 
 void Player::ChangeStateDead(void)
 {
+	// 死亡後は UpdatePlay が呼ばれないので、ここで斬撃モードと攻撃を解除する
+	isBladeMode_ = false;
+	mainCamera.SetShoulder(false);
+	SetMouseDispFlag(TRUE);
+	isAttack_ = false;
+	isSlashing_ = false;
+	lineAttack_ = false;
+	hasSlashPlane_ = false;
+
 	animationController_->Play((int)ANIM_TYPE::DEATH, false);
 	stateUpdate_ = std::bind(&Player::UpdateDead, this);
 	SceneManager::GetInstance().SetTimeScale(0.2f);
@@ -247,20 +256,36 @@ void Player::UpdateNone(void)
 
 void Player::UpdatePlay(void)
 {
+	// 斬撃モード(肩越しカメラ)  ※移動や回転より先に判定する
+	SlashAttackMode();
+
 	// 移動処理
 	ProcessMove();
 
-	// ジャンプ処理
-	ProcessJump();
+	// ジャンプ処理(斬撃モード中は不可)
+	if (!isBladeMode_)
+	{
+		ProcessJump();
+	}
+	else
+	{
+		// モード解除後にジャンプの加速が再開しないようにする
+		stepJump_ = JUMP_BUTTON_HOLD_MAX;
+	}
 
 	// 攻撃
 	Attack();
 
-	// 斬撃モード(肩越しカメラ)
-	SlashAttackMode();
-
-	// 移動方向に応じた回転
-	Rotate();
+	// 移動方向に応じた回転(斬撃モード中は向きを固定)
+	if (!isBladeMode_)
+	{
+		Rotate();
+	}
+	else
+	{
+		// 回転の途中でもその場で止める
+		goalQuaRot_ = playerRotY_;
+	}
 
 	// 重力による移動量
 	CalcGravityPow();
@@ -397,6 +422,16 @@ void Player::ProcessMove(void)
 
 	// 移動量をゼロ
 	movePow_ = AsoUtility::VECTOR_ZERO;
+
+	// 斬撃モード中は移動も向きの変更もしない
+	if (isBladeMode_)
+	{
+		if (!isAttack_ && !isJump_ && IsEndLanding())
+		{
+			animationController_->Play((int)ANIM_TYPE::IDLE);
+		}
+		return;
+	}
 
 	// X軸回転を除いた、重力方向に垂直なカメラ角度(XZ平面)を取得
 	Quaternion cameraRot = mainCamera.GetQuaRotOutX();

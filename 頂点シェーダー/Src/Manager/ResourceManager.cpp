@@ -149,6 +149,10 @@ void ResourceManager::Init(void)
 	// ÉQÅ[Ég
 	res = std::make_unique<RES>(RES_T::IMG, PATH_IMG + "gun_syoujun_scope.png");
 	resourcesMap_.emplace(SRC::LOCKON, std::move(res));
+
+	// êÿífñ 
+	res = std::make_unique<RES>(RES_T::IMG, PATH_IMG + "CutSection.png");
+	resourcesMap_.emplace(SRC::CUT_SECTION, std::move(res));
 }
 
 void ResourceManager::Release(void)

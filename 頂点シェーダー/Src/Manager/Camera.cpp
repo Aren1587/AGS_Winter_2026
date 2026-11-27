@@ -185,7 +185,8 @@ void Camera::SyncFollow(void)
 
 void Camera::ProcessRot(void)
 {
-	if (rotLocked_) return;
+	// ポーズ中と斬撃モード(肩越し)中は視点を回転させない
+	if (rotLocked_ || isShoulder_) return;
 
 	auto& ins = InputManager::GetInstance();
 
