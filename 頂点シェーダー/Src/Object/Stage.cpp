@@ -49,7 +49,6 @@ void Stage::Draw(void)
 
 void Stage::ChangeStage(NAME type)
 {
-
 	activeName_ = type;
 
 	// 対象のステージを取得する
@@ -60,7 +59,6 @@ void Stage::ChangeStage(NAME type)
 	player_.AddCollider(activePlanet_.lock()->GetTransform().collider);
 
 	step_ = TIME_STAGE_CHANGE;
-
 }
 
 std::weak_ptr<Planet> Stage::GetPlanet(NAME type)
