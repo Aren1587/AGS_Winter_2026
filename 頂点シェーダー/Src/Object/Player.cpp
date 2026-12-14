@@ -115,7 +115,7 @@ void Player::Init(void)
 		ResourceManager::SRC::PLAYER));
 	//transform_.SetModel(resMng_.LoadModelDuplicate(
 	//	ResourceManager::SRC::NEW_PLAYER));
-	transform_.scl = AsoUtility::VECTOR_ONE;
+	transform_.scl = VScale(AsoUtility::VECTOR_ONE, 1);
 	transform_.pos = INIT_POS;
 	transform_.quaRot = Quaternion();
 	transform_.quaRotLocal =
@@ -206,7 +206,7 @@ void Player::InitAnimation(void)
 	animationController_->Add((int)ANIM_TYPE::FLY, path + "Flying.mv1", 60.0f);
 	animationController_->Add((int)ANIM_TYPE::FALLING, path + "Falling.mv1", 80.0f);
 	animationController_->Add((int)ANIM_TYPE::VICTORY, path + "Victory.mv1", 60.0f);
-	animationController_->Add((int)ANIM_TYPE::ATTACK, path + "Stable Sword Inward Slash.mv1", 120.0f);
+	animationController_->Add((int)ANIM_TYPE::ATTACK, path + "Stable_Sword_Inward_Slash.mv1", 120.0f);
 	animationController_->Add((int)ANIM_TYPE::FAST_ATTACK, path + "StableSwordInwardSlash.mv1", 120.0f);
 	animationController_->Add((int)ANIM_TYPE::DEATH, path + "Death.mv1", 60.0f);
 
@@ -256,7 +256,7 @@ void Player::UpdateNone(void)
 
 void Player::UpdatePlay(void)
 {
-	// 斬撃モード(肩越しカメラ)  ※移動や回転より先に判定する
+	// 斬撃モード(肩越しカメラ)
 	SlashAttackMode();
 
 	// 移動処理

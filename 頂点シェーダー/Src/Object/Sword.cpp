@@ -61,6 +61,19 @@ const void Sword::SetFollowFrame(int& followModelId, const TCHAR* frameName)
 
     MATRIX frameMat = MV1GetFrameLocalWorldMatrix(followModelId, frame);
 
+    // 追従先モデルのスケール(プレイヤーの拡大率)を除去し、回転と位置だけ使う
+    for (int i = 0; i < 3; i++)
+    {
+        VECTOR axis = VGet(frameMat.m[i][0], frameMat.m[i][1], frameMat.m[i][2]);
+        float len = VSize(axis);
+        if (len > 1e-6f)
+        {
+            frameMat.m[i][0] /= len;
+            frameMat.m[i][1] /= len;
+            frameMat.m[i][2] /= len;
+        }
+    }
+
     // スケール → ローカル回転 → 位置オフセット
     MATRIX scaleMat = MGetScale(transform_.scl);
     MATRIX rotMat = transform_.quaRotLocal.ToMatrix();
