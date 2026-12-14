@@ -67,6 +67,9 @@ public:
 	void Update(void) override;
 	void Draw(void) override;
 
+	// 開幕演出中の更新(操作・移動はせず、アニメーションだけ進める)
+	void UpdateIntro(void);
+
 	// 衝突判定に用いられるコライダ制御
 	void AddCollider(std::weak_ptr<Collider> collider);
 	void ClearCollider(void);

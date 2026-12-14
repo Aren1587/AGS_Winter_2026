@@ -115,7 +115,7 @@ void Player::Init(void)
 		ResourceManager::SRC::PLAYER));
 	//transform_.SetModel(resMng_.LoadModelDuplicate(
 	//	ResourceManager::SRC::NEW_PLAYER));
-	transform_.scl = VScale(AsoUtility::VECTOR_ONE, 1);
+	transform_.scl = VScale(AsoUtility::VECTOR_ONE, 1.5);
 	transform_.pos = INIT_POS;
 	transform_.quaRot = Quaternion();
 	transform_.quaRotLocal =
@@ -163,6 +163,19 @@ void Player::Update(void)
 	UpdateSlashTrail();
 
 	//status_.hp_ -= 1;
+}
+
+void Player::UpdateIntro(void)
+{
+	sword_->Update();
+
+	// モデル制御更新
+	transform_.Update();
+
+	// アニメーション再生(待機モーションを流しておく)
+	animationController_->Update();
+
+	sword_->SetFollowFrame(transform_.modelId, "mixamorig:RightHandMiddle1");
 }
 
 void Player::Draw(void)

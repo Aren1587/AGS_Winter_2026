@@ -41,7 +41,17 @@ public:
 
 	// 肩越しへの切り替え速度(1フレームあたりのブレンド量)
 	static constexpr float SHOULDER_BLEND_SPEED = 0.15f;
-	
+
+	// ---- 開幕演出(顔アップ → プレイ視点) ----
+	// プレイヤーのローカル座標でのカメラ位置(右斜め前・顔の高さ)
+	static constexpr VECTOR INTRO_F2C_POS = { 60.0f, 120.0f, 90.0f };
+	// プレイヤーのローカル座標での注視点(顔)
+	static constexpr VECTOR INTRO_F2T_POS = { 0.0f, 115.0f, 0.0f };
+	// 顔アップで止まっている時間(秒)
+	static constexpr float INTRO_HOLD_TIME = 1.0f;
+	// プレイ視点へ移動する時間(秒)
+	static constexpr float INTRO_MOVE_TIME = 2.5f;
+
 	// カメラモード
 	enum class MODE
 	{
@@ -88,6 +98,19 @@ public:
 	// 回転入力のロック（ポーズ中に使用）
 	void SetRotLocked(bool locked) { rotLocked_ = locked; }
 
+	// 開幕演出の開始(FOLLOWモードで使用)
+	void StartIntro(void);
+
+	// 開幕演出中か
+	bool IsIntro(void) const { return isIntro_; }
+
+	// 開幕演出のカメラ移動の進行度(0:顔アップ中 〜 1:プレイ視点到着)
+	float GetIntroProgress(void) const
+	{
+		float t = (introTime_ - INTRO_HOLD_TIME) / INTRO_MOVE_TIME;
+		return t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+	}
+
 private:
 
 	// カメラが追従対象とするTransform
@@ -122,6 +145,15 @@ private:
 
 	// 回転入力ロックフラグ
 	bool rotLocked_;
+
+	// 開幕演出中フラグ
+	bool isIntro_;
+
+	// 開幕演出の経過時間(秒)
+	float introTime_;
+
+	// 開幕演出の更新(SyncFollow後の位置に向けて補間する)
+	void UpdateIntro(void);
 
 	// カメラを初期位置に戻す
 	void SetDefault(void);

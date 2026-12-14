@@ -67,6 +67,8 @@ private:
 	bool UpdateHitStop(void);
 	void UpdateWorld(void);
 	void UpdateTimers(void);
+	void UpdateFillLight(void);
+	void DeleteFillLight(void);
 	void CheckPlayerDamage(void);
 	void SeparateEnemies(void);
 

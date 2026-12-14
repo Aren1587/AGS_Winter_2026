@@ -6,6 +6,7 @@
 #include "../Manager/InputManager.h"
 #include "../Object/Common/Transform.h"
 #include "PadInput.h"
+#include "SceneManager.h"
 #include "Camera.h"
 
 Camera::Camera(void)
@@ -19,6 +20,8 @@ Camera::Camera(void)
 	isShoulder_ = false;
 	shoulderRate_ = 0.0f;
 	rotLocked_ = false;
+	isIntro_ = false;
+	introTime_ = 0.0f;
 }
 
 Camera::~Camera(void)
@@ -250,11 +253,89 @@ void Camera::SetBeforeDrawFixedPoint(void)
 
 void Camera::SetBeforeDrawFollow(void)
 {
-	// カメラ操作
-	ProcessRot();
+	// カメラ操作(開幕演出中は操作させない)
+	if (!isIntro_)
+	{
+		ProcessRot();
+	}
 
 	// 追従対象との相対位置を同期
 	SyncFollow();
+
+	// 開幕演出中は顔アップからプレイ視点へ補間
+	if (isIntro_)
+	{
+		UpdateIntro();
+	}
+}
+
+void Camera::StartIntro(void)
+{
+	isIntro_ = true;
+	introTime_ = 0.0f;
+}
+
+void Camera::UpdateIntro(void)
+{
+	if (followTransform_ == nullptr)
+	{
+		isIntro_ = false;
+		return;
+	}
+
+	introTime_ += SceneManager::GetInstance().GetDeltaTime();
+
+	// 進行度(0:顔アップ ～ 1:プレイ視点)
+	float t = (introTime_ - INTRO_HOLD_TIME) / INTRO_MOVE_TIME;
+	t = (std::clamp)(t, 0.0f, 1.0f);
+	// 始めと終わりをゆっくりに(スムーズステップ)
+	t = t * t * (3.0f - 2.0f * t);
+
+	const VECTOR base = followTransform_->pos;
+	const Quaternion& rot = followTransform_->quaRot;
+
+	// 開幕カメラ(プレイヤーの向き基準で右斜め前・顔の高さ)
+	const VECTOR introPos = VAdd(base, rot.PosAxis(INTRO_F2C_POS));
+	const VECTOR introTarget = VAdd(base, rot.PosAxis(INTRO_F2T_POS));
+
+	// 顔を中心にぐるっと回り込むように、球座標で補間する
+	const VECTOR pivot = introTarget;
+	const VECTOR startOff = VSub(introPos, pivot);
+	const VECTOR endOff = VSub(pos_, pivot);
+
+	auto toSph = [](const VECTOR& v, float& yaw, float& pitch, float& dist) {
+		dist = VSize(v);
+		yaw = atan2f(v.x, v.z);
+		pitch = asinf((std::clamp)(v.y / (std::max)(dist, 0.0001f), -1.0f, 1.0f));
+		};
+	float y0, p0, d0, y1, p1, d1;
+	toSph(startOff, y0, p0, d0);
+	toSph(endOff, y1, p1, d1);
+
+	// ヨーは近い方向に回る
+	float dy = y1 - y0;
+	while (dy > DX_PI_F) dy -= DX_PI_F * 2.0f;
+	while (dy < -DX_PI_F) dy += DX_PI_F * 2.0f;
+
+	const float yaw = y0 + dy * t;
+	const float pitch = p0 + (p1 - p0) * t;
+	const float dist = d0 + (d1 - d0) * t;
+
+	const VECTOR off = {
+		dist * cosf(pitch) * sinf(yaw),
+		dist * sinf(pitch),
+		dist * cosf(pitch) * cosf(yaw)
+	};
+	pos_ = VAdd(pivot, off);
+
+	// 注視点は直線補間
+	targetPos_ = VAdd(introTarget, VScale(VSub(targetPos_, introTarget), t));
+
+	// 演出終了
+	if (introTime_ >= INTRO_HOLD_TIME + INTRO_MOVE_TIME)
+	{
+		isIntro_ = false;
+	}
 }
 
 void Camera::SetBeforeDrawSelfShot(void)

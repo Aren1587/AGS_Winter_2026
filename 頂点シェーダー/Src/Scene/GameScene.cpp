@@ -46,6 +46,18 @@ namespace
 	// スロー
 	constexpr float SLOW_SCALE = 0.2f;
 
+	// 開幕演出のフィルライト(顔を正面から照らす補助光)
+	// プレイヤーのローカル座標での位置(正面やや左上。カメラは右斜め前)
+	constexpr VECTOR FILL_LIGHT_LOCAL_POS = { -50.0f, 150.0f, 150.0f };
+	constexpr float FILL_LIGHT_RANGE = 500.0f;
+	// 距離減衰(1 / (A0 + A1*d + A2*d*d))
+	constexpr float FILL_LIGHT_ATTEN0 = 0.4f;
+	constexpr float FILL_LIGHT_ATTEN1 = 0.002f;
+	constexpr float FILL_LIGHT_ATTEN2 = 0.0f;
+	// 明るさと色(少し暖色)
+	constexpr float FILL_LIGHT_POWER = 0.6f;
+	constexpr COLOR_F FILL_LIGHT_COLOR = { 1.0f, 0.95f, 0.88f, 1.0f };
+
 	// 敵の押しのけ
 	constexpr float ENEMY_SEP_RADIUS = 80.0f;
 
@@ -73,6 +85,8 @@ GameScene::GameScene(void)
 GameScene::~GameScene(void)
 {
 	if (goalFontHandle_ != -1) DeleteFontToHandle(goalFontHandle_);
+
+	DeleteFillLight();
 
 	// シャドウマップ削除
 	if (shadowMapHandle_ != -1)
@@ -144,6 +158,9 @@ void GameScene::InitCamera(void)
 {
 	mainCamera.SetFollow(&player_->GetTransform());
 	mainCamera.ChangeMode(Camera::MODE::FOLLOW);
+
+	// 開幕演出(顔アップ → プレイ視点)
+	mainCamera.StartIntro();
 }
 
 void GameScene::InitShadow(void)
@@ -166,6 +183,18 @@ void GameScene::Update(void)
 	UpdateDebugInput(ins);
 	CheckGameEnd();
 	UpdateModeChange(ins);
+
+	// 開幕演出のフィルライト(演出が終わったら消える)
+	UpdateFillLight();
+
+	// 開幕演出中はプレイヤーも敵も止める(背景とアニメーションだけ進める)
+	if (mainCamera.IsIntro())
+	{
+		player_->UpdateIntro();
+		skyDome_->Update();
+		stage_->Update();
+		return;
+	}
 
 	// ヒットストップ中はここで終了(演出だけ進める)
 	if (UpdateHitStop()) return;
@@ -254,6 +283,44 @@ void GameScene::UpdateWorld(void)
 			enemy->Update();
 		}
 	}
+}
+
+void GameScene::UpdateFillLight(void)
+{
+	// 演出が終わったらライトを消す
+	if (!mainCamera.IsIntro())
+	{
+		DeleteFillLight();
+		return;
+	}
+
+	if (fillLight_ == -1)
+	{
+		fillLight_ = CreatePointLightHandle(AsoUtility::VECTOR_ZERO,
+			FILL_LIGHT_RANGE, FILL_LIGHT_ATTEN0, FILL_LIGHT_ATTEN1, FILL_LIGHT_ATTEN2);
+		// 拡散光だけにする(テカりと全体の底上げはしない)
+		SetLightSpcColorHandle(fillLight_, GetColorF(0.0f, 0.0f, 0.0f, 0.0f));
+		SetLightAmbColorHandle(fillLight_, GetColorF(0.0f, 0.0f, 0.0f, 0.0f));
+	}
+
+	// プレイヤーの向きに合わせて顔の正面に置く
+	const Transform& t = player_->GetTransform();
+	SetLightPositionHandle(fillLight_, VAdd(t.pos, t.quaRot.PosAxis(FILL_LIGHT_LOCAL_POS)));
+
+	// カメラが離れていくのに合わせてフェードアウト
+	const float rate = (1.0f - mainCamera.GetIntroProgress()) * FILL_LIGHT_POWER;
+	SetLightDifColorHandle(fillLight_, GetColorF(
+		FILL_LIGHT_COLOR.r * rate,
+		FILL_LIGHT_COLOR.g * rate,
+		FILL_LIGHT_COLOR.b * rate,
+		1.0f));
+}
+
+void GameScene::DeleteFillLight(void)
+{
+	if (fillLight_ == -1) return;
+	DeleteLightHandle(fillLight_);
+	fillLight_ = -1;
 }
 
 void GameScene::UpdateTimers(void)
