@@ -52,6 +52,12 @@ namespace
 	// アニメーションの攻撃終了時間
 	constexpr float ATTACK_END_TIME = 40.0f;
 
+	// シノギ
+	constexpr int   PARRY_WINDOW = 15;        // 攻撃入力から何フレーム以内に被弾すればシノギになるか
+	constexpr int   PARRY_PERFECT_WINDOW = 5; // この範囲内ならジャストシノギ
+	constexpr float PARRY_DOT = 0.5f;         // 入力方向と敵方向のずれ許容(cos60°)
+	constexpr int   PARRY_EFFECT_FRAME = 12;  // エフェクトの表示フレーム
+
 	constexpr float LINE_LENGTH = 1200.0f;     // ラインの長さ(画面サイズより長めに)
 	constexpr float LINE_CENTER_OFFSET_X = -50.0f; // 
 	constexpr float MOUSE_DEAD_ZONE = 3.0f;    // 角度を更新する最小マウス移動量
@@ -122,6 +128,28 @@ void Player::Init(void)
 		Quaternion::Euler(INIT_ROT);
 	transform_.Update();
 
+	// テクスチャを明示的に設定
+	{
+		int tex = LoadGraph((Application::PATH_MODEL
+			+ "Player/humanoid_mech_mixamo.fbm/mech_basecolor.png").c_str());
+		int texNum = MV1GetTextureNum(transform_.modelId);
+		int matNum = MV1GetMaterialNum(transform_.modelId);
+		printfDx("Player tex=%d texNum=%d matNum=%d\n", tex, texNum, matNum);
+		ErrorLogFmtAdd("[PlayerTex] tex=%d texNum=%d matNum=%d", tex, texNum, matNum);
+		for (int m = 0; m < matNum; m++)
+		{
+			ErrorLogFmtAdd("[PlayerTex] mat%d difMapTex=%d",
+				m, MV1GetMaterialDifMapTexture(transform_.modelId, m));
+		}
+		if (tex != -1)
+		{
+			for (int i = 0; i < texNum; i++)
+			{
+				MV1SetTextureGraphHandle(transform_.modelId, i, tex, FALSE);
+			}
+		}
+	}
+
 	// アニメーションの設定
 	InitAnimation();
 
@@ -189,7 +217,7 @@ void Player::Draw(void)
 	// 丸影描画
 	DrawShadow();
 
-	DrawSlashLine();
+	//DrawSlashLine();
 }
 
 void Player::AddCollider(std::weak_ptr<Collider> collider)
@@ -338,6 +366,7 @@ void Player::UpdateDead(void)
 		}
 	}
 }
+
 void Player::DrawShadow(void)
 {
 	float PLAYER_SHADOW_HEIGHT = 300.0f;
@@ -588,6 +617,10 @@ void Player::ProcessJump(void)
 
 void Player::Attack(void)
 {
+	// シノギの受付時間を進める
+	if (parryFrame_ >= 0 && ++parryFrame_ > PARRY_WINDOW) parryFrame_ = -1;
+	if (parryEffectTimer_ > 0) --parryEffectTimer_;
+
 	// 接続しているゲームパッド1の情報取得
 	InputManager::JOYPAD_IN_STATE padState =
 		InputManager::GetInstance().GetJPadInputState(InputManager::JOYPAD_NO::PAD1);
@@ -599,6 +632,14 @@ void Player::Attack(void)
 	{
 		animationController_->Play((int)ANIM_TYPE::ATTACK, false);
 		isAttack_ = true;
+
+		// シノギ受付：攻撃ボタン + 移動入力(敵の方向へ)
+		// 斬撃モード中は移動入力がないので受け付けない
+		if (!isBladeMode_ && !AsoUtility::EqualsVZero(movePow_))
+		{
+			parryDir_ = VNorm(VGet(movePow_.x, 0.0f, movePow_.z));
+			parryFrame_ = 0;
+		}
 
 		// 斬撃モード中ならラインの角度を固定して使う
 		lineAttack_ = isBladeMode_;
@@ -658,6 +699,63 @@ bool Player::GetSlashPlane(VECTOR& outOrigin, VECTOR& outNormal) const
 void Player::HitProcess()
 {
 	status_.energy_ = MAX_ENERGY;
+}
+
+Player::PARRY_RESULT Player::TryParry(const VECTOR& attackerPos)
+{
+	if (state_ == STATE::DEAD || parryFrame_ < 0) return PARRY_RESULT::NONE;
+
+	// 入力方向が攻撃者の方を向いているか
+	VECTOR toEnemy = VSub(attackerPos, transform_.pos);
+	toEnemy.y = 0.0f;
+	if (VSize(toEnemy) < 0.001f) return PARRY_RESULT::NONE;
+	toEnemy = VNorm(toEnemy);
+	if (VDot(toEnemy, parryDir_) < PARRY_DOT) return PARRY_RESULT::NONE;
+
+	PARRY_RESULT result = (parryFrame_ <= PARRY_PERFECT_WINDOW)
+		? PARRY_RESULT::PERFECT
+		: PARRY_RESULT::NORMAL;
+
+	// 1回の入力で1回だけ
+	parryFrame_ = -1;
+
+	// エフェクト(剣と敵の間に火花)
+	parryPerfect_ = (result == PARRY_RESULT::PERFECT);
+	if (parryPerfect_) justParried_ = true;
+	parryEffectTimer_ = PARRY_EFFECT_FRAME;
+	parryEffectPos_ = sword_->GetTip();
+
+	// 成功したらエネルギー回復(ジャストは全回復)
+	status_.energy_ = parryPerfect_
+		? (float)MAX_ENERGY
+		: (std::min)((float)MAX_ENERGY, status_.energy_ + 20.0f);
+
+	return result;
+}
+
+void Player::DrawParryEffect(void) const
+{
+	if (parryEffectTimer_ <= 0) return;
+
+	// ジャストシノギの演出は衝撃波(Shockwave)が担当する
+	if (parryPerfect_) return;
+
+	float t = parryEffectTimer_ / (float)PARRY_EFFECT_FRAME;   // 1 → 0
+	int col = parryPerfect_ ? 0xFFFFFF : 0xFFC040;
+	float r = (parryPerfect_ ? 60.0f : 35.0f) * (1.5f - t);
+
+	SetUseLighting(FALSE);
+	SetDrawBlendMode(DX_BLENDMODE_ADD, (int)(255 * t));
+	DrawSphere3D(parryEffectPos_, r, 12, col, col, TRUE);
+
+	// ジャストは画面を白く光らせる
+	if (parryPerfect_)
+	{
+		SetDrawBlendMode(DX_BLENDMODE_ADD, (int)(120 * t));
+		DrawBox(0, 0, Application::SCREEN_SIZE_X, Application::SCREEN_SIZE_Y, 0xFFFFFF, TRUE);
+	}
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	SetUseLighting(TRUE);
 }
 
 void Player::TakeDamage(int damage)
@@ -736,7 +834,7 @@ void Player::UpdateSlashLine(void)
 	// 長く入力するとエネルギーゲージが減少する
 	status_.energy_ -= ENERGY_MINUS_NUM * (1.0f / 60.0f);
 
-	// --- マウス(今まで通り) ---
+	// マウス(今まで通り)
 	int cx = Application::SCREEN_SIZE_X / 2;
 	int cy = Application::SCREEN_SIZE_Y / 2;
 	int mx, my;

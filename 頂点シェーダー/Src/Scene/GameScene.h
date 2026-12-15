@@ -11,6 +11,8 @@ class Enemy;
 class PixelMaterial;
 class PixelRenderer;
 class CutEffect;
+class SlashGlow;
+class Shockwave;
 class InputManager;
 
 class GameScene : public SceneBase
@@ -80,9 +82,15 @@ private:
 
 	void RemoveEnemies(void);
 
+	// ウェーブ
+	void UpdateWave(void);
+	void SpawnWave(int wave);
+	void DrawWaveMessage(void) const;
+
 	// 描画
 	void DrawWorld(void);
 	void DrawWeakPoints(void) const;
+	void DrawSlashGlow(void);
 	void DrawHitFlash(void) const;
 
 	// UI
@@ -101,6 +109,15 @@ private:
 	std::vector<std::unique_ptr<Enemy>> enemys_;
 
 	std::unique_ptr<CutEffect> cutEffect_;
+
+	// 斬撃ラインが敵を横切る所を光らせる
+	std::unique_ptr<SlashGlow> slashGlow_;
+	std::unique_ptr<Shockwave> shockwave_;   // ジャストシノギの衝撃波
+	// ウェーブ
+	int  waveIndex_ = 0;        // 今のウェーブ(0始まり)
+	int  waveFrame_ = 0;        // ウェーブ開始からの経過フレーム
+	bool waveSpawned_ = false;  // 今のウェーブの敵を出したか
+
 	int hitStopFrame_ = 0;
 
 	// ポストエフェクトモード
@@ -118,4 +135,6 @@ private:
 	int goalMessageFrame_ = 0;
 
 	float worldTimeAccum_ = 0.0f;   // プレイヤー以外の時間の貯金
+
+	int parrySlowFrame_ = 0;        // ジャストシノギ後のスロー残りフレーム
 };

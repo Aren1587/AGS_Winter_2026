@@ -16,21 +16,32 @@
 #include "../Object/CutEffect.h"
 #include "../Renderer/PixelMaterial.h"
 #include "../Renderer/PixelRenderer.h"
+#include "../Renderer/SlashGlow.h"
+#include "../Renderer/Shockwave.h"
 #include "GameScene.h"
 
 namespace
 {
-	constexpr int ENEMY_NUM = 5;
+	// ウェーブ(敵の数を並べる。数を増やせばウェーブも増える)
+	constexpr int WAVE_ENEMY_NUM[] = { 3, 5, 7 };
+	constexpr int WAVE_NUM = sizeof(WAVE_ENEMY_NUM) / sizeof(WAVE_ENEMY_NUM[0]);
+	constexpr int WAVE_SPAWN_DELAY = 120;   // 「WAVE n」を出してから敵が出るまで(フレーム)
+	constexpr int WAVE_MSG_FADE = 20;       // 表示のフェード(フレーム)
 
 	constexpr float MAX_GAGE_POS = 150.0f;
 
-	constexpr float LINE_HIT_RANGE = 3000.0f;
+	// ラインモードの射程 = 剣の長さ + この余裕(腕の長さぶん)
+	// 振る前でも同じ値になるよう、構えに関係しない剣の長さを使う
+	constexpr float LINE_HIT_RANGE_MARGIN = 100.0f;
+
+	// 斬撃ラインの光(敵の上に出す線の半分の長さ)
+	constexpr float SLASH_GLOW_HALF_LENGTH = 90.0f;
 
 	constexpr float BODY_HEIGHT = 80.0f;   // 要調整
 
 	constexpr float LINE_HIT_RADIUS = 50.0f;
 
-	constexpr VECTOR ENEMY_START_POS = { -400.0f, -10.0f, 600.0f };
+	constexpr VECTOR ENEMY_CENTER_POS = { 0.0f, -10.0f, 600.0f };   // 敵の列の中心
 	constexpr float  ENEMY_SPACING = 200.0f;
 
 	// 斬撃
@@ -45,6 +56,11 @@ namespace
 
 	// スロー
 	constexpr float SLOW_SCALE = 0.2f;
+
+	// ジャストシノギ後のスロー
+	constexpr int   PARRY_SLOW_FRAME = 45;     // スローの長さ(実時間フレーム)
+	constexpr int   PARRY_SLOW_EASE = 15;      // 最後の何フレームで等速に戻すか
+	constexpr float PARRY_SLOW_SCALE = 0.25f;  // スロー中の速さ
 
 	// 開幕演出のフィルライト(顔を正面から照らす補助光)
 	// プレイヤーのローカル座標での位置(正面やや左上。カメラは右斜め前)
@@ -70,6 +86,40 @@ namespace
 	constexpr VECTOR SHADOW_LIGHT_DIR = { 0.3f, -0.7f, -0.8f };
 	constexpr VECTOR SHADOW_AREA_MIN = { -5000.0f, -1000.0f, -5000.0f };
 	constexpr VECTOR SHADOW_AREA_MAX = { 5000.0f,  1000.0f,  5000.0f };
+
+	// ラインモードの切断面(向きはライン、通る位置はプレイヤーの胴)
+	// 肩越しカメラはプレイヤーより右後ろにあるため、カメラを通る面のままだと
+	// プレイヤーの正面(剣の届く範囲)で面が横へずれて敵に当たらない。
+	bool MakeLinePlane(const Player& player, VECTOR& origin, VECTOR& normal)
+	{
+		if (!player.GetSlashPlane(origin, normal)) return false;
+		origin = VAdd(player.GetTransform().pos, VGet(0.0f, BODY_HEIGHT, 0.0f));
+		return true;
+	}
+
+	// ラインモードの射程
+	float GetLineReach(const Player& player)
+	{
+		const auto& sword = player.GetSword();
+		return VSize(VSub(sword->GetTip(), sword->GetHilt())) + LINE_HIT_RANGE_MARGIN;
+	}
+
+	// ラインが敵に当たるか(振る前の表示と、振った時の判定の両方で使う)
+	bool IsLineHit(const VECTOR& center, const VECTOR& origin, const VECTOR& normal,
+		const VECTOR& camFront, const VECTOR& playerPos, float reach)
+	{
+		// 敵の中心が切断面から一定距離以内で、前方かつ剣の届く範囲
+		VECTOR toCenter = VSub(center, origin);
+		float planeDist = fabsf(VDot(toCenter, normal));
+		bool inFront = VDot(toCenter, camFront) > 0.0f;
+
+		// 高さは無視して水平距離で比べる
+		VECTOR toEnemy = VSub(center, playerPos);
+		toEnemy.y = 0.0f;
+		bool inRange = VSize(toEnemy) < reach;
+
+		return planeDist < LINE_HIT_RADIUS && inFront && inRange;
+	}
 }
 
 GameScene::GameScene(void)
@@ -102,16 +152,9 @@ void GameScene::Init(void)
 	InitEnemies();
 	InitStage();
 
-	// 敵にも地面の当たり判定を渡す(重力用)
-	if (auto planet = stage_->GetPlanet(Stage::NAME::MAIN_PLANET).lock())
-	{
-		for (auto& e : enemys_)
-		{
-			e->AddCollider(planet->GetTransform().collider);
-		}
-	}
-
 	cutEffect_ = std::make_unique<CutEffect>();
+	slashGlow_ = std::make_unique<SlashGlow>();
+	shockwave_ = std::make_unique<Shockwave>();
 
 	InitCamera();
 
@@ -130,14 +173,54 @@ void GameScene::InitPlayer(void)
 
 void GameScene::InitEnemies(void)
 {
-	for (int i = 0; i < ENEMY_NUM; i++)
+	// 敵はウェーブごとに出す(最初のウェーブは開幕演出のあと)
+	enemys_.clear();
+	waveIndex_ = 0;
+	waveFrame_ = 0;
+	waveSpawned_ = false;
+}
+
+void GameScene::UpdateWave(void)
+{
+	// 次のウェーブの表示中。待ち終わったら敵を出す
+	if (!waveSpawned_)
+	{
+		++waveFrame_;
+		if (waveFrame_ >= WAVE_SPAWN_DELAY)
+		{
+			SpawnWave(waveIndex_);
+			waveSpawned_ = true;
+		}
+		return;
+	}
+
+	// 全滅させたら次のウェーブへ(最後のウェーブなら CheckGameEnd でクリア)
+	if (enemys_.empty() && waveIndex_ + 1 < WAVE_NUM)
+	{
+		++waveIndex_;
+		waveFrame_ = 0;
+		waveSpawned_ = false;
+	}
+}
+
+void GameScene::SpawnWave(int wave)
+{
+	const int num = WAVE_ENEMY_NUM[wave];
+
+	// 地面の当たり判定(重力用)
+	auto planet = stage_->GetPlanet(Stage::NAME::MAIN_PLANET).lock();
+
+	// ENEMY_CENTER_POS を中心に横一列に並べる
+	const float startX = ENEMY_CENTER_POS.x - ENEMY_SPACING * (num - 1) * 0.5f;
+	for (int i = 0; i < num; i++)
 	{
 		auto e = std::make_unique<Enemy>(*player_);
 
-		VECTOR pos = ENEMY_START_POS;
-		pos.x += ENEMY_SPACING * i;
+		VECTOR pos = ENEMY_CENTER_POS;
+		pos.x = startX + ENEMY_SPACING * i;
 
 		e->Init(pos);
+		if (planet) e->AddCollider(planet->GetTransform().collider);
 		enemys_.emplace_back(std::move(e));
 	}
 }
@@ -197,14 +280,26 @@ void GameScene::Update(void)
 	}
 
 	// ヒットストップ中はここで終了(演出だけ進める)
+	// 衝撃波は実時間で進める(ヒットストップ・スロー中も止めない)
+	shockwave_->Update();
+
 	if (UpdateHitStop()) return;
 
 	UpdateWorld();
+
+	// ジャストシノギが起きたらスロー開始＋衝撃波
+	if (player_->ConsumeJustParry())
+	{
+		parrySlowFrame_ = PARRY_SLOW_FRAME;
+		shockwave_->Start(player_->GetParryEffectPos());
+	}
+
 	UpdateTimers();
 	CheckPlayerDamage();
 	SeparateEnemies();
 	UpdateSlash();
 	RemoveEnemies();
+	UpdateWave();
 
 	cutEffect_->Update();
 }
@@ -227,8 +322,8 @@ void GameScene::UpdateDebugInput(InputManager& ins)
 
 void GameScene::CheckGameEnd(void)
 {
-	// 敵を全滅させたら終了
-	if (enemys_.empty())
+	// 最後のウェーブの敵を全滅させたら終了
+	if (waveSpawned_ && waveIndex_ + 1 >= WAVE_NUM && enemys_.empty())
 	{
 		SceneManager::GetInstance().ChangeScene(SceneManager::SCENE_ID::CLEAR);
 	}
@@ -260,12 +355,23 @@ void GameScene::UpdateWorld(void)
 {
 	// 肩越しの度合いに合わせて、プレイヤー以外の時間を遅くする
 	const bool isSlow = SceneManager::GetInstance().GetTimeScale() < 1.0f;
-	const float worldTimeScale = isSlow
+	float worldTimeScale = isSlow
 		? SLOW_SCALE
 		: 1.0f + (SLOW_SCALE - 1.0f) * mainCamera.GetShoulderRate();
 
+	// ジャストシノギ後はプレイヤーも含めて全体をスロー。最後は滑らかに等速へ戻す
+	const bool parrySlow = parrySlowFrame_ > 0;
+	if (parrySlow)
+	{
+		parrySlowFrame_--;
+		float rate = (std::min)(1.0f, (float)parrySlowFrame_ / PARRY_SLOW_EASE);
+		float scale = 1.0f + (PARRY_SLOW_SCALE - 1.0f) * rate;
+		worldTimeScale = (std::min)(worldTimeScale, scale);
+	}
+	const bool playerSlow = isSlow || parrySlow;
+
 	// スロー中はプレイヤーも worldTimeAccum_ 経由。通常時はプレイヤー常に等速
-	if (!isSlow)
+	if (!playerSlow)
 	{
 		player_->Update();
 	}
@@ -275,7 +381,7 @@ void GameScene::UpdateWorld(void)
 	while (worldTimeAccum_ >= 1.0f)
 	{
 		worldTimeAccum_ -= 1.0f;
-		if (isSlow) player_->Update();
+		if (playerSlow) player_->Update();
 		skyDome_->Update();
 		stage_->Update();
 		for (const auto& enemy : enemys_)
@@ -399,11 +505,7 @@ GameScene::SlashInfo GameScene::MakeSlashInfo(void) const
 	info.lineNormal = VGet(0, 0, 0);
 	info.useLine =
 		player_->IsLineAttack() &&
-		player_->GetSlashPlane(info.lineOrigin, info.lineNormal);
-
-	// ※元コードでは敵ループ内で useLine = false にしていたため、
-	//   現状はラインモードを無効化している(挙動を合わせる)
-	info.useLine = false;
+		MakeLinePlane(*player_, info.lineOrigin, info.lineNormal);
 
 	info.tip = player_->GetSword()->GetTip();
 	info.hilt = player_->GetSword()->GetHilt();
@@ -418,15 +520,10 @@ bool GameScene::CheckSlashHit(Enemy& enemy, const SlashInfo& info,
 {
 	if (info.useLine)
 	{
-		// 敵の中心が切断面から一定距離以内で、カメラの前方かつ射程内
-		VECTOR toCenter = VSub(center, info.lineOrigin);
-		float planeDist = fabsf(VDot(toCenter, info.lineNormal));
-		bool inFront = VDot(toCenter, info.camFront) > 0.0f;
-		bool inRange = VSize(VSub(center, info.playerPos)) < LINE_HIT_RANGE;
-
 		origin = info.lineOrigin;
 		normal = info.lineNormal;
-		return planeDist < LINE_HIT_RADIUS && inFront && inRange;
+		return IsLineHit(center, info.lineOrigin, info.lineNormal,
+			info.camFront, info.playerPos, GetLineReach(*player_));
 	}
 
 	// 通常攻撃は剣の軌跡
@@ -511,7 +608,19 @@ void GameScene::Draw(void)
 	player_->Draw();
 	SetUseShadowMap(0, -1);   // 必ず解除
 
+	// 斬撃ラインが当たる敵の上だけ光らせる
+	DrawSlashGlow();
+
 	cutEffect_->Draw();
+
+	// ジャストシノギの衝撃波(画面を歪ませるので、3Dを描き終えた後)
+	shockwave_->Draw();
+
+	// シノギ成功時の火花・フラッシュ
+	player_->DrawParryEffect();
+
+	// 敵の攻撃の予兆(キラッ)
+	for (const auto& enemy : enemys_) enemy->DrawWarning();
 
 	// 2D
 	DrawUI();
@@ -540,6 +649,39 @@ void GameScene::DrawWorld(void)
 	}
 
 	cutEffect_->Draw();
+}
+
+void GameScene::DrawSlashGlow(void)
+{
+	// 斬撃モード中(と、ラインで振っている間)だけ
+	if (!player_->IsBladeMode() && !player_->IsLineAttack()) return;
+
+	VECTOR origin, normal;
+	if (!MakeLinePlane(*player_, origin, normal)) return;
+
+	const VECTOR camFront = GetCameraFrontVector();
+	const VECTOR playerPos = player_->GetTransform().pos;
+	const float reach = GetLineReach(*player_);
+
+	// 線の向き = 切断面の中で画面に沿う向き
+	const VECTOR lineDir = VNorm(VCross(normal, camFront));
+
+	for (const auto& enemy : enemys_)
+	{
+		// 切られた後や消える直前は元のモデルを描いていないので光らせない
+		if (enemy->GetIsCut() || enemy->IsRemovable()) continue;
+
+		const int modelId = enemy->GetTransform().modelId;
+
+		VECTOR center = enemy->GetTransform().pos;
+		center.y += BODY_HEIGHT;
+		if (!IsLineHit(center, origin, normal, camFront, playerPos, reach)) continue;
+
+		// 光の中心 = 敵の中心を切断面へ射影した点
+		const VECTOR onPlane = VSub(center, VScale(normal, VDot(VSub(center, origin), normal)));
+
+		slashGlow_->Draw(modelId, origin, normal, onPlane, lineDir, SLASH_GLOW_HALF_LENGTH);
+	}
 }
 
 void GameScene::DrawWeakPoints(void) const
@@ -574,6 +716,7 @@ void GameScene::DrawUI(void)const
 {
 	DrawGauges();
 	DrawGoalMessage();
+	DrawWaveMessage();
 	DrawHelp();
 }
 
@@ -612,6 +755,37 @@ void GameScene::DrawGoalMessage(void) const
 		alpha = (GOAL_MSG_FRAME - goalMessageFrame_) * 255 / GOAL_MSG_FADE;
 
 	const char* msg = "";//全ての敵を倒せ";
+	int w = GetDrawStringWidthToHandle(msg, (int)strlen(msg), goalFontHandle_);
+	int x = (Application::SCREEN_SIZE_X - w) / 2;
+	int y = Application::SCREEN_SIZE_Y / 3;
+
+	SetDrawBlendMode(DX_BLENDMODE_ALPHA, alpha);
+	DrawStringToHandle(x, y - 2, msg, GetColor(0, 0, 0), goalFontHandle_);   // 影
+	DrawStringToHandle(x, y, msg, GetColor(255, 220, 50), goalFontHandle_);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+}
+
+void GameScene::DrawWaveMessage(void) const
+{
+	// 左上(ゲージの下)に今のウェーブ
+	DrawFormatString(10, 36, GetColor(255, 255, 255), "WAVE %d / %d", waveIndex_ + 1, WAVE_NUM);
+
+	// 次のウェーブの敵が出るまで、画面中央に大きく表示
+	if (waveSpawned_ || goalFontHandle_ == -1) return;
+
+	// フェードイン・アウト
+	int alpha = 255;
+	if (waveFrame_ < WAVE_MSG_FADE)
+		alpha = waveFrame_ * 255 / WAVE_MSG_FADE;
+	else if (waveFrame_ > WAVE_SPAWN_DELAY - WAVE_MSG_FADE)
+		alpha = (WAVE_SPAWN_DELAY - waveFrame_) * 255 / WAVE_MSG_FADE;
+
+	char msg[32];
+	if (waveIndex_ + 1 >= WAVE_NUM)
+		snprintf(msg, sizeof(msg), "FINAL WAVE");
+	else
+		snprintf(msg, sizeof(msg), "WAVE %d", waveIndex_ + 1);
+
 	int w = GetDrawStringWidthToHandle(msg, (int)strlen(msg), goalFontHandle_);
 	int x = (Application::SCREEN_SIZE_X - w) / 2;
 	int y = Application::SCREEN_SIZE_Y / 3;

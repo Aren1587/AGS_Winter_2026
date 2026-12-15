@@ -141,6 +141,12 @@
     <ClCompile Include="Src\Renderer\VertexMaterial.cpp">
       <Filter>ソース ファイル</Filter>
     </ClCompile>
+    <ClCompile Include="Src\Renderer\SlashGlow.cpp">
+      <Filter>ソース ファイル</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\Renderer\Shockwave.cpp">
+      <Filter>ソース ファイル</Filter>
+    </ClCompile>
     <ClCompile Include="Src\Object\Sword.cpp">
       <Filter>ソース ファイル</Filter>
     </ClCompile>
@@ -251,6 +257,12 @@
     <ClInclude Include="Src\Renderer\VertexMaterial.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="Src\Renderer\SlashGlow.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="Src\Renderer\Shockwave.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
     <ClInclude Include="Src\Object\Sword.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
@@ -299,6 +311,7 @@
     <FxCompile Include="Src\Shader\PostEffect\ScanLine.hlsl" />
     <FxCompile Include="Src\Shader\PostEffect\Vignette.hlsl" />
     <FxCompile Include="Src\Shader\PostEffect\LensDistortion.hlsl" />
+    <FxCompile Include="Src\Shader\PostEffect\Shockwave.hlsl" />
     <FxCompile Include="Src\Shader\Vertex\VertexShader.hlsl" />
     <FxCompile Include="Src\Shader\Vertex\PixelShader.hlsl" />
     <FxCompile Include="Src\Shader\Vertex\StandardShaderPS.hlsl" />
@@ -307,6 +320,10 @@
     <FxCompile Include="Src\Shader\Vertex\MetalModelVS.hlsl" />
     <FxCompile Include="Src\Shader\Vertex\RimShaderPS.hlsl" />
     <FxCompile Include="Src\Shader\Vertex\RimShaderVS.hlsl" />
+    <FxCompile Include="Src\Shader\Vertex\SlashGlowPS.hlsl" />
+    <FxCompile Include="Src\Shader\Vertex\SlashGlowVS.hlsl" />
+    <FxCompile Include="Src\Shader\Vertex\SlashGlow1FrameVS.hlsl" />
+    <FxCompile Include="Src\Shader\Vertex\SlashGlow8FrameVS.hlsl" />
     <FxCompile Include="Src\Shader\Vertex\WaterVS.hlsl" />
     <FxCompile Include="Src\Shader\Vertex\WaterPS.hlsl" />
     <FxCompile Include="Src\Shader\Vertex\GatePS.hlsl" />

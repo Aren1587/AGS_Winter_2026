@@ -23,6 +23,9 @@ public:
 
     void Update();
     void Draw();
+
+    // 攻撃の予兆(キラッと光る)。影の描画パスの外で呼ぶ
+    void DrawWarning() const;
     void Release();
 
     void TakeDamage(int damage);
@@ -90,6 +93,12 @@ private:
     float jumpPow_ = 0.0f;   // 縦方向の速度(重力)
 
     int coreFrame_;
+
+    // 攻撃の予兆
+    int glintTimer_ = 0;   // 予兆の残りフレーム
+    int headFrame_ = -1;   // 予兆の十字線を出す位置(頭)
+    void UpdateWarning();
+    void SetEmissive(float r, float g, float b);
     VECTOR corePos_;
 
     void ChangeState(STATE state);

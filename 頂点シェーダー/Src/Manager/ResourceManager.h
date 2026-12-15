@@ -40,7 +40,7 @@ public:
 		WATER,
 		GATE,
 		NOISE,
-		NEW_PLAYER,
+		ENEMY,
 		SWORD,
 		LOCKON,
 		CUT_SECTION,

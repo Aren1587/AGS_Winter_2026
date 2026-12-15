@@ -138,11 +138,11 @@ void ResourceManager::Init(void)
 	res = std::make_unique<RES>(RES_T::IMG, PATH_MDL + "Gate/Noise2.png");
 	resourcesMap_.emplace(SRC::NOISE, std::move(res));
 
-	// ÉQÅ[Ég
-	res = std::make_unique<RES>(RES_T::MODEL, PATH_MDL + "model.mv1");
-	resourcesMap_.emplace(SRC::NEW_PLAYER, std::move(res));
+	// ìG
+	res = std::make_unique<RES>(RES_T::MODEL, PATH_MDL + "Enemy/Enemy.mv1");
+	resourcesMap_.emplace(SRC::ENEMY, std::move(res));
 
-	// ÉQÅ[Ég
+	// åï
 	res = std::make_unique<RES>(RES_T::MODEL, PATH_MDL + "Sword/Sword.mv1");
 	resourcesMap_.emplace(SRC::SWORD, std::move(res));
 

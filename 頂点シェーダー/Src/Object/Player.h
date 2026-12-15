@@ -91,6 +91,27 @@ public:
 	void TakeDamage(int damage);
 
 	void HitProcess();
+
+	// ---- シノギ(パリィ) ----
+	enum class PARRY_RESULT
+	{
+		NONE,       // 失敗(被弾)
+		NORMAL,     // 通常シノギ(ダメージ無効)
+		PERFECT,    // ジャストシノギ(敵がよろける)
+	};
+
+	// 敵の攻撃が当たる瞬間に呼ぶ。攻撃者の位置から成否を判定する
+	PARRY_RESULT TryParry(const VECTOR& attackerPos);
+
+	// シノギ成功時のエフェクト(影の描画パスの外で呼ぶ)
+	void DrawParryEffect(void) const;
+
+	// ジャストシノギが起きたか(読んだらリセット)。スロー演出のきっかけに使う
+	bool ConsumeJustParry(void) { bool r = justParried_; justParried_ = false; return r; }
+
+	// シノギした位置(剣先)
+	const VECTOR& GetParryEffectPos(void) const { return parryEffectPos_; }
+
 private:
 
 	struct TrailPoint
@@ -173,6 +194,14 @@ private:
 	VECTOR slashPlaneNormal_ = VGet(0, 0, 0);
 	VECTOR attackStartTip_ = VGet(0, 0, 0);
 	bool   slashFlash_ = false;
+
+	// シノギ
+	int    parryFrame_ = -1;                 // 攻撃入力からの経過フレーム(-1:受付なし)
+	VECTOR parryDir_ = VGet(0, 0, 0);        // 攻撃入力時の入力方向(ワールドXZ)
+	int    parryEffectTimer_ = 0;            // エフェクト残りフレーム
+	bool   parryPerfect_ = false;            // 直前のシノギがジャストか
+	bool   justParried_ = false;             // ジャストシノギが起きた(シーン側が読む)
+	VECTOR parryEffectPos_ = VGet(0, 0, 0);  // 火花の位置
 	float  slashFlashLife_ = 0.0f;
 	bool BuildSlashPlane(float angle, VECTOR& o, VECTOR& n) const;
 

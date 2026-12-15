@@ -41,6 +41,18 @@ namespace
 
     constexpr int MAX_HP = 1;
     constexpr int DAMAGE_STUN_FRAME = 20;   // のけぞり 約0.33秒
+    constexpr int   PARRY_STUN_FRAME = 90;        // ジャストシノギされた時のよろけ 約1.5秒
+    constexpr float PARRY_KNOCKBACK = 40.0f;      // シノギされた時に押し戻される距離
+
+    // 攻撃の予兆
+    constexpr float EMI_DEFAULT = 0.4f;     // 通常時の発光(Init と同じ値)
+    constexpr int   GLINT_LEAD = 15;        // 攻撃が当たる何フレーム前に予兆を出すか
+    constexpr int   GLINT_FRAME = 26;       // 予兆の表示フレーム(細い横線が残る時間)
+    constexpr int   GLINT_BURST = 3;        // 出た瞬間の太い光の帯のフレーム
+    constexpr int   GLINT_V_FRAME = 10;     // 縦線が消えるまでのフレーム
+    constexpr int   GLINT_TINT_FRAME = 18;  // 体が赤く染まっている時間
+    constexpr float GLINT_BAND = 26.0f;     // 太い光の帯の幅(画面ピクセル)
+    constexpr unsigned int GLINT_COLOR = 0xFF1E14;   // 予兆の赤
     constexpr int INVINCIBLE_FRAME = 15;   // 被弾後の無敵 0.25秒
     constexpr int DEAD_FRAME = 60;   // 倒れてから消えるまで
 }
@@ -79,24 +91,26 @@ Enemy::~Enemy()
 
 void Enemy::Init(const VECTOR& vec)
 {
-
-    transform_.modelId = ResourceManager::GetInstance().LoadModelDuplicate(ResourceManager::SRC::NEW_PLAYER);
+    transform_.modelId = ResourceManager::GetInstance().LoadModelDuplicate(ResourceManager::SRC::ENEMY);
     transform_.pos = vec;
-    MV1SetScale(transform_.modelId, AsoUtility::VECTOR_ONE);
+    auto scale = VScale(AsoUtility::VECTOR_ONE, 1.5);
+    transform_.scl = scale;   // Transform::Update() で上書きされないように
+    MV1SetScale(transform_.modelId, scale);
     //cutter_ = new MeshCutter();
     MV1SetPosition(transform_.modelId, transform_.pos);
     MV1SetupReferenceMesh(transform_.modelId, -1, true);
 
     coreFrame_ = MV1SearchFrame(transform_.modelId, "mixamorig:Spine1");
+    headFrame_ = MV1SearchFrame(transform_.modelId, "mixamorig:Head");
 
     transform_.MakeCollider(Collider::TYPE::ENEMY);
 
-    std::string path = Application::PATH_MODEL;
+    std::string path = Application::PATH_MODEL + "Enemy/";
     animationController_ = std::make_unique<AnimationController>(transform_.modelId);
     animationController_->Add(ANIM_TYPE::IDOL, path + "Idle.mv1", 50.0f);
     animationController_->Add(ANIM_TYPE::RUN, path + "Running.mv1", 50.0f);
     animationController_->Add(ANIM_TYPE::ATTACK, path + "Punching.mv1", 50.0f);
-    animationController_->Add(ANIM_TYPE::ATTACK_IDOL, path + "Fight Idle.mv1", 50.0f);
+    animationController_->Add(ANIM_TYPE::ATTACK_IDOL, path + "Fight_Idle.mv1", 50.0f);
 
     // 初期状態(stateUpdate_ の設定と待機アニメ再生)
     ChangeState(STATE::IDLE);
@@ -121,6 +135,8 @@ void Enemy::Update()
     if (invincibleTimer_ > 0) --invincibleTimer_;
 
     stateUpdate_();
+
+    UpdateWarning();
 
     corePos_ = MV1GetFramePosition(transform_.modelId, coreFrame_);
     transform_.Update();
@@ -234,7 +250,25 @@ void Enemy::UpdateAttack()
         DirToPlayer(dist);
         if (dist <= HIT_RANGE)
         {
-            player_.TakeDamage(10);
+            switch (player_.TryParry(transform_.pos))
+            {
+            case Player::PARRY_RESULT::PERFECT:
+                // ジャストシノギ：大きくよろけて反撃のチャンス
+                transform_.pos = VAdd(transform_.pos, VScale(attackDir_, -PARRY_KNOCKBACK * 2.0f));
+                ChangeState(STATE::DAMAGE);
+                stateTimer_ = PARRY_STUN_FRAME;
+                return;
+
+            case Player::PARRY_RESULT::NORMAL:
+                // 通常シノギ：弾かれて仕切り直し
+                transform_.pos = VAdd(transform_.pos, VScale(attackDir_, -PARRY_KNOCKBACK));
+                ChangeState(STATE::COOLDOWN);
+                return;
+
+            default:
+                player_.TakeDamage(10);
+                break;
+            }
         }
     }
 
@@ -388,6 +422,93 @@ void Enemy::Draw()
     }
 
     DrawSphere3D(corePos_, 10, 12, 0xffffff, 0xffffff, true);
+}
+
+void Enemy::SetEmissive(float r, float g, float b)
+{
+    const int matNum = MV1GetMaterialNum(transform_.modelId);
+    for (int i = 0; i < matNum; i++)
+    {
+        MV1SetMaterialEmiColor(transform_.modelId, i, GetColorF(r, g, b, 1.0f));
+    }
+}
+
+void Enemy::UpdateWarning()
+{
+    // 攻撃が当たる GLINT_LEAD フレーム前に、一瞬で予兆を出す
+    if (state_ == STATE::ATTACK && !hitDone_)
+    {
+        int framesToHit = stateTimer_ - ATTACK_FRAME / 2;
+        if (framesToHit == GLINT_LEAD) glintTimer_ = GLINT_FRAME;
+    }
+
+    if (glintTimer_ > 0) --glintTimer_;
+
+    // 出た瞬間に体全体を赤く染め、すぐに戻す
+    int elapsed = GLINT_FRAME - glintTimer_;
+    float k = (glintTimer_ > 0 && elapsed < GLINT_TINT_FRAME)
+        ? 1.0f - (float)elapsed / GLINT_TINT_FRAME
+        : 0.0f;
+    k = k * k;   // 最初が一番強く、素早く引く
+
+    SetEmissive(EMI_DEFAULT + (1.0f - EMI_DEFAULT) * k,
+                EMI_DEFAULT * (1.0f - k),
+                EMI_DEFAULT * (1.0f - k));
+    MV1SetDifColorScale(transform_.modelId,
+        GetColorF(2.0f, 2.0f * (1.0f - 0.85f * k), 2.0f * (1.0f - 0.85f * k), 1.0f));
+}
+
+void Enemy::DrawWarning() const
+{
+    if (glintTimer_ <= 0 || isCut_ || isDead_) return;
+
+    // 十字線の中心は頭(見つからなければ胸)
+    VECTOR wp = (headFrame_ >= 0)
+        ? MV1GetFramePosition(transform_.modelId, headFrame_)
+        : corePos_;
+    VECTOR sp = ConvWorldPosToScreenPos(wp);
+    if (sp.z <= 0.0f || sp.z >= 1.0f) return;   // カメラの後ろ
+
+    const float W = (float)Application::SCREEN_SIZE_X;
+    const float H = (float)Application::SCREEN_SIZE_Y;
+    const float x = sp.x, y = sp.y;
+    const int elapsed = GLINT_FRAME - glintTimer_ - 1;   // 0 から始まる
+    const float t = (float)glintTimer_ / GLINT_FRAME;     // 1 → 0
+
+    // 出た瞬間：画面全体をうっすら赤く
+    if (elapsed < 4)
+    {
+        SetDrawBlendMode(DX_BLENDMODE_ADD, (int)(50 * (1.0f - elapsed / 4.0f)));
+        DrawBox(0, 0, (int)W, (int)H, GLINT_COLOR, TRUE);
+    }
+
+    // 出た瞬間：画面を横切る太い光の帯(外側ほど薄く)
+    if (elapsed < GLINT_BURST)
+    {
+        float b = 1.0f - (float)elapsed / GLINT_BURST;
+        for (int i = 4; i >= 1; i--)
+        {
+            float half = GLINT_BAND * 0.5f * b * i / 4.0f;
+            SetDrawBlendMode(DX_BLENDMODE_ADD, (int)(90 * b));
+            DrawBoxAA(0.0f, y - half, W, y + half, GLINT_COLOR, TRUE);
+        }
+        SetDrawBlendMode(DX_BLENDMODE_ADD, (int)(255 * b));
+        DrawLineAA(0.0f, y, W, y, 0xFFFFFF, 3.0f);
+    }
+
+    // 細い横線：しばらく残ってフェード
+    SetDrawBlendMode(DX_BLENDMODE_ADD, (int)(255 * t));
+    DrawLineAA(0.0f, y, W, y, GLINT_COLOR, 2.0f);
+
+    // 細い縦線：すぐ消える
+    if (elapsed < GLINT_V_FRAME)
+    {
+        float v = 1.0f - (float)elapsed / GLINT_V_FRAME;
+        SetDrawBlendMode(DX_BLENDMODE_ADD, (int)(255 * v));
+        DrawLineAA(x, 0.0f, x, H, GLINT_COLOR, 1.5f);
+    }
+
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 }
 
 void Enemy::Release()
