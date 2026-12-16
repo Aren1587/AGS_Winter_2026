@@ -267,9 +267,6 @@ void GameScene::Update(void)
 	CheckGameEnd();
 	UpdateModeChange(ins);
 
-	// 開幕演出のフィルライト(演出が終わったら消える)
-	UpdateFillLight();
-
 	// 開幕演出中はプレイヤーも敵も止める(背景とアニメーションだけ進める)
 	if (mainCamera.IsIntro())
 	{
@@ -588,6 +585,10 @@ void GameScene::RemoveEnemies(void)
 
 void GameScene::Draw(void)
 {
+	// 開幕演出のフィルライト(演出が終わったら消える)
+	// フェードイン中は Update が呼ばれないが、カメラの演出は進むので Draw で更新する
+	UpdateFillLight();
+
 	// シャドウマップへ書き込み
 	ShadowMap_DrawSetup(shadowMapHandle_);
 	player_->Draw();
