@@ -11,7 +11,45 @@
 
 namespace
 {
-    constexpr float MOVE_SPEED = 5.0f;
+    // 種類ごとの性能(Enemy::TYPE の順に並べる)
+    const Enemy::Param PARAMS[] =
+    {
+        // NORMAL
+        {
+            1.5f,       // scale
+            1,          // maxHp
+            5.0f,       // moveSpeed
+            600.0f,     // detectRange
+            100.0f,     // meleeRange
+            250.0f,     // lungeRange(detectRange より小さく)
+            10.0f,      // lungeSpeed
+            120.0f,     // hitRange
+            30,         // windupFrame 0.5秒
+            90,         // cooldownFrame
+            10,         // attackDamage
+            false,      // superArmor
+            0,          // parryRate(シノギしない)
+            { 0.4f, 0.4f, 0.4f, 1.0f },   // emissive
+        },
+        // BOSS
+        {
+            3.0f,       // scale(通常の2倍)
+            12,         // maxHp
+            3.5f,       // moveSpeed(大きいぶん遅く)
+            5000.0f,    // detectRange(どこにいても追ってくる)
+            200.0f,     // meleeRange
+            450.0f,     // lungeRange
+            16.0f,      // lungeSpeed
+            230.0f,     // hitRange
+            40,         // windupFrame(重い攻撃なので溜めを長く)
+            70,         // cooldownFrame
+            25,         // attackDamage
+            true,       // superArmor
+            35,         // parryRate(3回に1回くらい弾く)
+            { 0.6f, 0.15f, 0.3f, 1.0f },  // emissive(赤紫)
+        },
+    };
+
     constexpr float GRAVITY = 0.3f;
     constexpr float FALL_GRAVITY = 1.0f;      // 1フレームの重力加速度
     constexpr float FALL_MAX = 30.0f;         // 最大落下速度
@@ -22,30 +60,30 @@ namespace
 
     constexpr float LIMIT_TIME = 3.0f;
 
-    constexpr float DETECT_RANGE = 600.0f;   // 索敵半径
     constexpr int   DETECT_SEGMENTS = 64;    // 円の分割数
     constexpr float DETECT_DRAW_OFFSET_Y = 1.0f; // 地面とのめり込み防止
 
     constexpr float PIECE_LIFETIME = 15000.0f;   // 5秒
     constexpr float PIECE_FADE = 150.0f;    // 最後の1秒で薄くなる
 
-    constexpr float MELEE_RANGE = 100.0f;  // これ以内ならパンチ
-    constexpr float LUNGE_RANGE = 250.0f;  // これ以内なら突進（DETECT_RANGEより小さく）
-    constexpr float LUNGE_SPEED = 10.0f;
-    constexpr float HIT_RANGE = 120.0f;  // 攻撃が当たる距離
-
-    constexpr int WINDUP_FRAME = 30;      // 予備動作 0.5秒
     constexpr int ATTACK_FRAME = 40;
-    constexpr int COOLDOWN_FRAME = 90;
+    constexpr float LUNGE_STOP_RATE = 0.8f;   // 突進はプレイヤーの手前(meleeRange のこの割合)で止まる
     constexpr int COOLDOWN_RAND = 30;      // 敵ごとに攻撃タイミングをずらす
 
-    constexpr int MAX_HP = 1;
     constexpr int DAMAGE_STUN_FRAME = 20;   // のけぞり 約0.33秒
     constexpr int   PARRY_STUN_FRAME = 90;        // ジャストシノギされた時のよろけ 約1.5秒
     constexpr float PARRY_KNOCKBACK = 40.0f;      // シノギされた時に押し戻される距離
 
+    // 敵(ボス)のシノギ
+    constexpr int   ENEMY_PARRY_COOLDOWN = 120;    // シノギしてから次にシノギできるまで 2秒
+    constexpr int   ENEMY_PARRY_FORCE_HITS = 3;    // この回数続けて斬られたら次は必ずシノギ(連打対策)
+    constexpr float ENEMY_PARRY_DOT = 0.3f;        // 正面からどれだけずれた攻撃まで弾けるか(背後からは弾けない)
+    constexpr int   ENEMY_COUNTER_WINDUP = 12;     // シノギ後の反撃の溜め(通常より短い)
+    constexpr int   ENEMY_PARRY_EFFECT_FRAME = 14; // 火花の表示フレーム
+    constexpr int   ENEMY_PARRY_SPARK_NUM = 10;    // 火花の線の本数
+    constexpr unsigned int ENEMY_PARRY_COLOR = 0xFF8040;   // 火花の色(ボスの赤に寄せた橙)
+
     // 攻撃の予兆
-    constexpr float EMI_DEFAULT = 0.4f;     // 通常時の発光(Init と同じ値)
     constexpr int   GLINT_LEAD = 15;        // 攻撃が当たる何フレーム前に予兆を出すか
     constexpr int   GLINT_FRAME = 26;       // 予兆の表示フレーム(細い横線が残る時間)
     constexpr int   GLINT_BURST = 3;        // 出た瞬間の太い光の帯のフレーム
@@ -59,6 +97,11 @@ namespace
 
 Enemy::Enemy(Player& player)
     :
+    type_(TYPE::NORMAL),
+    param_(PARAMS[(int)TYPE::NORMAL]),
+    hp_(PARAMS[(int)TYPE::NORMAL].maxHp),
+    invincibleTimer_(0),
+    isDead_(false),
     state_(STATE::IDLE),
     stateTimer_(0),
     isMelee_(true),
@@ -69,10 +112,7 @@ Enemy::Enemy(Player& player)
     isCut_(false),
     rotSpeed(180.0f),
     coreFrame_(-1),
-    corePos_(VGet(0, 0, 0)),
-    hp_(MAX_HP),
-    invincibleTimer_(0),
-    isDead_(false)
+    corePos_(VGet(0, 0, 0))
 {
     // 状態管理
     stateChanges_.emplace(STATE::IDLE, std::bind(&Enemy::ChangeIdle, this));
@@ -89,11 +129,16 @@ Enemy::~Enemy()
     Release();
 }
 
-void Enemy::Init(const VECTOR& vec)
+void Enemy::Init(const VECTOR& vec, TYPE type)
 {
+    // 種類ごとの性能
+    type_ = type;
+    param_ = PARAMS[(int)type];
+    hp_ = param_.maxHp;
+
     transform_.modelId = ResourceManager::GetInstance().LoadModelDuplicate(ResourceManager::SRC::ENEMY);
     transform_.pos = vec;
-    auto scale = VScale(AsoUtility::VECTOR_ONE, 1.5);
+    auto scale = VScale(AsoUtility::VECTOR_ONE, param_.scale);
     transform_.scl = scale;   // Transform::Update() で上書きされないように
     MV1SetScale(transform_.modelId, scale);
     //cutter_ = new MeshCutter();
@@ -105,22 +150,38 @@ void Enemy::Init(const VECTOR& vec)
 
     transform_.MakeCollider(Collider::TYPE::ENEMY);
 
-    std::string path = Application::PATH_MODEL + "Enemy/";
+    // アニメーションは全ての敵で共有する(敵が出るたびにファイルを読み込まない)
+    using SRC = ResourceManager::SRC;
+    auto& resMng = ResourceManager::GetInstance();
     animationController_ = std::make_unique<AnimationController>(transform_.modelId);
-    animationController_->Add(ANIM_TYPE::IDOL, path + "Idle.mv1", 50.0f);
-    animationController_->Add(ANIM_TYPE::RUN, path + "Running.mv1", 50.0f);
-    animationController_->Add(ANIM_TYPE::ATTACK, path + "Punching.mv1", 50.0f);
-    animationController_->Add(ANIM_TYPE::ATTACK_IDOL, path + "Fight_Idle.mv1", 50.0f);
+    animationController_->AddShared(ANIM_TYPE::IDOL, resMng.Load(SRC::ENEMY_ANIM_IDLE).handleId_, 50.0f);
+    animationController_->AddShared(ANIM_TYPE::RUN, resMng.Load(SRC::ENEMY_ANIM_RUN).handleId_, 50.0f);
+    animationController_->AddShared(ANIM_TYPE::ATTACK, resMng.Load(SRC::ENEMY_ANIM_PUNCH).handleId_, 50.0f);
+    animationController_->AddShared(ANIM_TYPE::ATTACK_IDOL, resMng.Load(SRC::ENEMY_ANIM_FIGHT_IDLE).handleId_, 50.0f);
 
     // 初期状態(stateUpdate_ の設定と待機アニメ再生)
     ChangeState(STATE::IDLE);
 
     MV1SetDifColorScale(transform_.modelId, GetColorF(2.0f, 2.0f, 2.0f, 1.0f));
-    const int matNum = MV1GetMaterialNum(transform_.modelId);
-    for (int i = 0; i < matNum; i++)
+    SetEmissive(param_.emissive.r, param_.emissive.g, param_.emissive.b);
+
+    // Enemy.mv1 does not find its texture by itself, so set it explicitly (same as Player)
     {
-        MV1SetMaterialEmiColor(transform_.modelId, i, GetColorF(0.4f, 0.4f, 0.4f, 1.0f));
+        const int tex = ResourceManager::GetInstance().Load(ResourceManager::SRC::ENEMY_TEX).handleId_;
+        if (tex != -1)
+        {
+            const int texNum = MV1GetTextureNum(transform_.modelId);
+            for (int i = 0; i < texNum; i++)
+            {
+                MV1SetTextureGraphHandle(transform_.modelId, i, tex, FALSE);
+            }
+        }
     }
+}
+
+float Enemy::GetSizeRate() const
+{
+    return param_.scale / PARAMS[(int)TYPE::NORMAL].scale;
 }
 
 void Enemy::Update()
@@ -133,6 +194,8 @@ void Enemy::Update()
     ApplyGravity();
 
     if (invincibleTimer_ > 0) --invincibleTimer_;
+    if (parryCooldown_ > 0) --parryCooldown_;
+    if (parryEffectTimer_ > 0) --parryEffectTimer_;
 
     stateUpdate_();
 
@@ -167,7 +230,7 @@ void Enemy::ChangeChase()
 void Enemy::ChangeWindUp()
 {
     stateUpdate_ = std::bind(&Enemy::UpdateWindup, this);
-    stateTimer_ = WINDUP_FRAME;
+    stateTimer_ = param_.windupFrame;
     animationController_->Play(ANIM_TYPE::ATTACK_IDOL);
 }
 
@@ -187,7 +250,7 @@ void Enemy::ChangeAttack()
 void Enemy::ChangeCooldown()
 {
     stateUpdate_ = std::bind(&Enemy::UpdateCooldown, this);
-    stateTimer_ = COOLDOWN_FRAME + GetRand(COOLDOWN_RAND);
+    stateTimer_ = param_.cooldownFrame + GetRand(COOLDOWN_RAND);
     animationController_->Play(ANIM_TYPE::ATTACK_IDOL);
 }
 
@@ -217,9 +280,9 @@ void Enemy::UpdateChase()
 
     float dist;
     DirToPlayer(dist);
-    if (dist <= LUNGE_RANGE)
+    if (dist <= param_.lungeRange)
     {
-        isMelee_ = (dist <= MELEE_RANGE);   // 距離で攻撃の種類を決める
+        isMelee_ = (dist <= param_.meleeRange);   // 距離で攻撃の種類を決める
         ChangeState(STATE::WINDUP);
         return;
     }
@@ -239,7 +302,36 @@ void Enemy::UpdateAttack()
     // 前半：中距離攻撃なら突進（向きは固定なので、横に動けば避けられます）
     if (!isMelee_ && stateTimer_ > half)
     {
-        transform_.pos = VAdd(transform_.pos, VScale(attackDir_, LUNGE_SPEED));
+        // プレイヤーを貫通しないよう、手前まで近づいたらそれ以上は進まない
+        // (横に避けられていて近づかないなら、そのまま通り過ぎる)
+        const float stopDist = param_.meleeRange * LUNGE_STOP_RATE;
+        const VECTOR playerPos = player_.GetTransform().pos;
+        const VECTOR nextPos = VAdd(transform_.pos, VScale(attackDir_, param_.lungeSpeed));
+
+        VECTOR toPlayerNow = VSub(playerPos, transform_.pos);
+        VECTOR toPlayerNext = VSub(playerPos, nextPos);
+        toPlayerNow.y = 0.0f;
+        toPlayerNext.y = 0.0f;
+        const float distNow = VSize(toPlayerNow);
+        const float distNext = VSize(toPlayerNext);
+
+        if (distNext >= stopDist || distNext >= distNow)
+        {
+            transform_.pos = nextPos;
+        }
+        else if (distNow > stopDist)
+        {
+            // 1フレーム分は進みすぎるので、ちょうど stopDist の位置まで進める
+            // |toPlayerNow - attackDir_ * t| = stopDist を t について解く
+            const float b = VDot(toPlayerNow, attackDir_);
+            const float c = distNow * distNow - stopDist * stopDist;
+            const float disc = b * b - c;
+            if (disc >= 0.0f)
+            {
+                const float t = b - sqrtf(disc);
+                if (t > 0.0f) transform_.pos = VAdd(transform_.pos, VScale(attackDir_, t));
+            }
+        }
     }
 
     // 後半に入った瞬間に1回だけ当たり判定
@@ -248,7 +340,7 @@ void Enemy::UpdateAttack()
         hitDone_ = true;
         float dist;
         DirToPlayer(dist);
-        if (dist <= HIT_RANGE)
+        if (dist <= param_.hitRange)
         {
             switch (player_.TryParry(transform_.pos))
             {
@@ -266,7 +358,7 @@ void Enemy::UpdateAttack()
                 return;
 
             default:
-                player_.TakeDamage(10);
+                player_.TakeDamage(param_.attackDamage);
                 break;
             }
         }
@@ -350,7 +442,7 @@ void Enemy::EnemyMove()
     float dist;
     VECTOR dir = DirToPlayer(dist);
     if (dist < 0.001f) return;
-    transform_.pos = VAdd(transform_.pos, VScale(dir, MOVE_SPEED));
+    transform_.pos = VAdd(transform_.pos, VScale(dir, param_.moveSpeed));
     FacePlayer();
 }
 
@@ -371,7 +463,7 @@ bool Enemy::IsDetectPlayer() const
 {
     VECTOR toPlayer = VSub(player_.GetTransform().pos, transform_.pos);
     toPlayer.y = 0.0f; // 水平距離だけで判定
-    return VSize(toPlayer) <= DETECT_RANGE;
+    return VSize(toPlayer) <= param_.detectRange;
 }
 
 void Enemy::DrawDetectRange() const
@@ -382,13 +474,14 @@ void Enemy::DrawDetectRange() const
     // 範囲内に入ったら赤、外なら緑
     const unsigned int color = IsDetectPlayer() ? 0xff0000 : 0x00ff00;
 
+    const float r = param_.detectRange;
     for (int i = 0; i < DETECT_SEGMENTS; i++)
     {
         float a0 = DX_TWO_PI_F * i / DETECT_SEGMENTS;
         float a1 = DX_TWO_PI_F * (i + 1) / DETECT_SEGMENTS;
 
-        VECTOR p0 = VGet(c.x + cosf(a0) * DETECT_RANGE, y, c.z + sinf(a0) * DETECT_RANGE);
-        VECTOR p1 = VGet(c.x + cosf(a1) * DETECT_RANGE, y, c.z + sinf(a1) * DETECT_RANGE);
+        VECTOR p0 = VGet(c.x + cosf(a0) * r, y, c.z + sinf(a0) * r);
+        VECTOR p1 = VGet(c.x + cosf(a1) * r, y, c.z + sinf(a1) * r);
 
         DrawLine3D(p0, p1, color);
     }
@@ -421,7 +514,10 @@ void Enemy::Draw()
         }
     }
 
-    DrawSphere3D(corePos_, 10, 12, 0xffffff, 0xffffff, true);
+#ifdef _DEBUG
+    // 弱点の位置の確認用(切られた後は出さない)
+    if (!isCut_) DrawSphere3D(corePos_, 10, 12, 0xffffff, 0xffffff, true);
+#endif
 }
 
 void Enemy::SetEmissive(float r, float g, float b)
@@ -451,9 +547,11 @@ void Enemy::UpdateWarning()
         : 0.0f;
     k = k * k;   // 最初が一番強く、素早く引く
 
-    SetEmissive(EMI_DEFAULT + (1.0f - EMI_DEFAULT) * k,
-                EMI_DEFAULT * (1.0f - k),
-                EMI_DEFAULT * (1.0f - k));
+    // 通常の発光色 → 赤 へ k の割合で寄せる
+    const COLOR_F& e = param_.emissive;
+    SetEmissive(e.r + (1.0f - e.r) * k,
+                e.g * (1.0f - k),
+                e.b * (1.0f - k));
     MV1SetDifColorScale(transform_.modelId,
         GetColorF(2.0f, 2.0f * (1.0f - 0.85f * k), 2.0f * (1.0f - 0.85f * k), 1.0f));
 }
@@ -511,8 +609,92 @@ void Enemy::DrawWarning() const
     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 }
 
+bool Enemy::TryParry(const VECTOR& attackerPos, const VECTOR& effectPos)
+{
+    if (param_.parryRate <= 0 || isCut_ || isDead_) return false;
+    if (parryCooldown_ > 0) return false;
+
+    // 攻撃中・よろけ中(ジャストシノギされた後など)は弾けない = プレイヤーの攻めどころ
+    if (state_ != STATE::IDLE && state_ != STATE::CHASE &&
+        state_ != STATE::WINDUP && state_ != STATE::COOLDOWN) return false;
+
+    // 正面からの攻撃だけ弾く(モデルは -Z が正面。FacePlayer() 参照)
+    VECTOR toAttacker = VSub(attackerPos, transform_.pos);
+    toAttacker.y = 0.0f;
+    if (VSize(toAttacker) < 0.001f) return false;
+    toAttacker = VNorm(toAttacker);
+    const VECTOR front = VScale(transform_.quaRot.GetForward(), -1.0f);
+    if (VDot(toAttacker, front) < ENEMY_PARRY_DOT) return false;
+
+    // 確率で弾く。続けて斬られていたら必ず弾く
+    if (hitStreak_ < ENEMY_PARRY_FORCE_HITS && GetRand(99) >= param_.parryRate) return false;
+
+    // ---- シノギ成功 ----
+    hitStreak_ = 0;
+    parryCooldown_ = ENEMY_PARRY_COOLDOWN;
+    parryEffectTimer_ = ENEMY_PARRY_EFFECT_FRAME;
+    parryEffectPos_ = effectPos;
+
+    // 弾いた勢いのまま、すぐに近距離で反撃する(プレイヤーはシノギ返しを狙える)
+    isMelee_ = true;
+    ChangeState(STATE::WINDUP);
+    stateTimer_ = ENEMY_COUNTER_WINDUP;
+    FacePlayer();
+
+    return true;
+}
+
+void Enemy::DrawParryEffect() const
+{
+    if (parryEffectTimer_ <= 0 || isCut_) return;   // 切られた後は Update が止まるので出さない
+
+    const float t = (float)parryEffectTimer_ / ENEMY_PARRY_EFFECT_FRAME;   // 1 → 0
+
+    // 刃がぶつかった所の光
+    SetUseLighting(FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_ADD, (int)(255 * t));
+    DrawSphere3D(parryEffectPos_, 45.0f * (1.5f - t), 12, ENEMY_PARRY_COLOR, ENEMY_PARRY_COLOR, TRUE);
+    DrawSphere3D(parryEffectPos_, 20.0f * (1.5f - t), 12, 0xFFFFFF, 0xFFFFFF, TRUE);
+    SetUseLighting(TRUE);
+
+    // 火花(画面上で放射状に飛ぶ線)
+    VECTOR sp = ConvWorldPosToScreenPos(parryEffectPos_);
+    if (sp.z > 0.0f && sp.z < 1.0f)
+    {
+        const float elapsed = 1.0f - t;   // 0 → 1
+        for (int i = 0; i < ENEMY_PARRY_SPARK_NUM; i++)
+        {
+            // 角度と長さを本数ごとに少しずらす(毎フレーム同じ値になるよう乱数は使わない)
+            const float a = DX_TWO_PI_F * i / ENEMY_PARRY_SPARK_NUM + 0.37f * (i % 3);
+            const float len = 60.0f + 25.0f * (i % 4);
+            const float r0 = len * elapsed;
+            const float r1 = r0 + len * 0.5f * t;
+            SetDrawBlendMode(DX_BLENDMODE_ADD, (int)(255 * t));
+            DrawLineAA(sp.x + cosf(a) * r0, sp.y + sinf(a) * r0,
+                       sp.x + cosf(a) * r1, sp.y + sinf(a) * r1,
+                       (i % 2 == 0) ? 0xFFFFFF : ENEMY_PARRY_COLOR, 2.5f);
+        }
+    }
+
+    // 出た瞬間に画面をうっすら光らせる
+    if (t > 0.7f)
+    {
+        SetDrawBlendMode(DX_BLENDMODE_ADD, (int)(80 * (t - 0.7f) / 0.3f));
+        DrawBox(0, 0, Application::SCREEN_SIZE_X, Application::SCREEN_SIZE_Y, ENEMY_PARRY_COLOR, TRUE);
+    }
+
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+}
+
 void Enemy::Release()
 {
+    // 複製モデルを解放する(倒した敵はシーンの途中で消えるため、ここで返す)
+    if (transform_.modelId != -1)
+    {
+        ResourceManager::GetInstance().DeleteModelDuplicate(
+            ResourceManager::SRC::ENEMY, transform_.modelId);
+        transform_.modelId = -1;
+    }
 }
 
 
@@ -528,12 +710,17 @@ void Enemy::TakeDamage(int damage)
 
     hp_ -= damage;
     invincibleTimer_ = INVINCIBLE_FRAME;
+    ++hitStreak_;
 
     if (hp_ <= 0)
     {
         ChangeState(STATE::DEAD);
         return;
     }
+
+    // スーパーアーマー(ボス)は攻撃を受けても行動を止めない
+    if (param_.superArmor) return;
+
     ChangeState(STATE::DAMAGE);
 }
 

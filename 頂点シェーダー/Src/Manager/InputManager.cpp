@@ -48,6 +48,13 @@ void InputManager::Init(void)
 	InputManager::GetInstance().Add(KEY_INPUT_ESCAPE);
 	InputManager::GetInstance().Add(KEY_INPUT_RETURN);
 
+#ifdef _DEBUG
+	// デバッグ用 (GameScene: ボスウェーブへスキップ)
+	InputManager::GetInstance().Add(KEY_INPUT_B);
+	// デバッグ用 (GameScene: 常にジャストシノギの切り替え)
+	InputManager::GetInstance().Add(KEY_INPUT_P);
+#endif // _DEBUG
+
 	InputManager::MouseInfo info;
 
 	// 左クリック

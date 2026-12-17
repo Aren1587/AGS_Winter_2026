@@ -81,6 +81,8 @@ public:
 	bool IsDead() const { return state_ == STATE::DEAD; }
 	const bool IsBladeMode() const { return isBladeMode_; }
 	const std::unique_ptr<Sword>& GetSword() const { return sword_; }
+	// 足元から胸までの高さ(モデルから測った値。ライン攻撃の起点に使う)
+	float GetChestHeight() const { return chestHeight_; }
 	const Status& GetStatus() const { return status_; }
 
 	bool IsLineAttack() const { return lineAttack_; }
@@ -109,8 +111,17 @@ public:
 	// ジャストシノギが起きたか(読んだらリセット)。スロー演出のきっかけに使う
 	bool ConsumeJustParry(void) { bool r = justParried_; justParried_ = false; return r; }
 
+#ifdef _DEBUG
+	// デバッグ用：敵の攻撃を入力なしで常にジャストシノギにする
+	void SetDebugAlwaysJustParry(bool flag) { debugAlwaysJustParry_ = flag; }
+	bool IsDebugAlwaysJustParry(void) const { return debugAlwaysJustParry_; }
+#endif // _DEBUG
+
 	// シノギした位置(剣先)
 	const VECTOR& GetParryEffectPos(void) const { return parryEffectPos_; }
+
+	// 敵(ボス)に攻撃をシノギされた。攻撃を止めて後ろへ弾かれる
+	void Deflected(const VECTOR& attackerPos);
 
 private:
 
@@ -185,6 +196,7 @@ private:
 	float slashLineAngle_ = 0.0f;   // 画面上のライン角度(rad)
 
 	int   spineFrame_ = -1;
+	float chestHeight_ = 80.0f;     // 足元から胸までの高さ(Init で測る)
 	float attackLineAngle_ = 0.0f;  // 攻撃開始時に確定したライン角度
 	bool  lineAttack_ = false;      // ラインに沿った攻撃中か
 	float lineBlend_ = 0.0f;        // 補正の強さ(0~1)
@@ -203,6 +215,14 @@ private:
 	bool   justParried_ = false;             // ジャストシノギが起きた(シーン側が読む)
 	VECTOR parryEffectPos_ = VGet(0, 0, 0);  // 火花の位置
 	float  slashFlashLife_ = 0.0f;
+
+	// 敵にシノギされた時の弾かれ
+	int    recoilFrame_ = 0;                 // 残りフレーム(この間は攻撃できない)
+	VECTOR recoilDir_ = VGet(0, 0, 0);       // 弾かれる方向(ワールドXZ)
+
+#ifdef _DEBUG
+	bool   debugAlwaysJustParry_ = false;    // デバッグ用：常にジャストシノギ
+#endif // _DEBUG
 	bool BuildSlashPlane(float angle, VECTOR& o, VECTOR& n) const;
 
 	void ApplySlashLineToBody(void);

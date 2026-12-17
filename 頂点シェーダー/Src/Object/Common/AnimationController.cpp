@@ -18,8 +18,40 @@ AnimationController::~AnimationController(void)
 {
 	for (const auto& anim : animations_)
 	{
-		MV1DeleteModel(anim.second.model);
+		// ‹¤—Lƒ‚ƒfƒ‹(ResourceManager ŠÇ—)‚Í‰ð•ú‚µ‚È‚¢
+		if (anim.second.isOwned)
+		{
+			MV1DeleteModel(anim.second.model);
+		}
 	}
+}
+
+void AnimationController::AddShared(int type, int animModel, float speed)
+{
+	if (animModel == -1)
+	{
+		return;
+	}
+
+	Animation anim;
+	anim.model = animModel;
+	anim.animIndex = type;
+	anim.speed = speed;
+	anim.isOwned = false;
+
+	// “¯‚¶Ží—Þ‚ª“o˜^Ï‚Ý‚È‚ç“ü‚ê‘Ö‚¦‚é(Ž©•ª‚Å“Ç‚Ýž‚ñ‚¾ƒ‚ƒfƒ‹‚È‚ç‰ð•ú‚µ‚Ä‚©‚ç)
+	auto it = animations_.find(type);
+	if (it != animations_.end())
+	{
+		if (it->second.isOwned && playType_ != type)
+		{
+			MV1DeleteModel(it->second.model);
+		}
+		it->second = anim;
+		return;
+	}
+
+	animations_.emplace(type, anim);
 }
 
 void AnimationController::Add(int type, const std::string& path, float speed)

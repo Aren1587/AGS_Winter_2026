@@ -77,7 +77,9 @@ void Application::Run(void)
 
 		sceneManager.Draw();
 
+		#ifdef _DEBUG
 		DrawFormatString(10, 10, GetColor(255, 255, 0), "FPS: %.1f", GetFPS());
+		#endif
 
 		ScreenFlip();
 
@@ -115,9 +117,11 @@ void Application::Run(void)
 void Application::Destroy(void)
 {
 
-	InputManager::GetInstance().Destroy();
-	ResourceManager::GetInstance().Destroy();
+	// シーン(の中のオブジェクト)が ResourceManager を使って後始末するので、
+	// 先に SceneManager を破棄してから ResourceManager を破棄する
 	SceneManager::GetInstance().Destroy();
+	ResourceManager::GetInstance().Destroy();
+	InputManager::GetInstance().Destroy();
 
 	// Effekseerを終了する。
 	Effkseer_End();

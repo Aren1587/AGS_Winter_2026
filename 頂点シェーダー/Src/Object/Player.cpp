@@ -58,6 +58,10 @@ namespace
 	constexpr float PARRY_DOT = 0.5f;         // 入力方向と敵方向のずれ許容(cos60°)
 	constexpr int   PARRY_EFFECT_FRAME = 12;  // エフェクトの表示フレーム
 
+	// 敵にシノギされた時の弾かれ
+	constexpr int   RECOIL_FRAME = 15;        // 弾かれている時間(この間は攻撃できない)
+	constexpr float RECOIL_SPEED = 9.0f;      // 弾かれた瞬間の後退速度(だんだん遅くなる)
+
 	constexpr float LINE_LENGTH = 1200.0f;     // ラインの長さ(画面サイズより長めに)
 	constexpr float LINE_CENTER_OFFSET_X = -50.0f; // 
 	constexpr float MOUSE_DEAD_ZONE = 3.0f;    // 角度を更新する最小マウス移動量
@@ -121,33 +125,37 @@ void Player::Init(void)
 		ResourceManager::SRC::PLAYER));
 	//transform_.SetModel(resMng_.LoadModelDuplicate(
 	//	ResourceManager::SRC::NEW_PLAYER));
-	transform_.scl = VScale(AsoUtility::VECTOR_ONE, 1.5);
+	transform_.scl = VScale(AsoUtility::VECTOR_ONE, 0.8);
 	transform_.pos = INIT_POS;
 	transform_.quaRot = Quaternion();
 	transform_.quaRotLocal =
 		Quaternion::Euler(INIT_ROT);
 	transform_.Update();
 
-	// テクスチャを明示的に設定
+	// Player.mv1 does not find its texture by itself, so set it explicitly
 	{
-		int tex = LoadGraph((Application::PATH_MODEL
-			+ "Player/humanoid_mech_mixamo.fbm/mech_basecolor.png").c_str());
-		int texNum = MV1GetTextureNum(transform_.modelId);
-		int matNum = MV1GetMaterialNum(transform_.modelId);
-		printfDx("Player tex=%d texNum=%d matNum=%d\n", tex, texNum, matNum);
-		ErrorLogFmtAdd("[PlayerTex] tex=%d texNum=%d matNum=%d", tex, texNum, matNum);
-		for (int m = 0; m < matNum; m++)
-		{
-			ErrorLogFmtAdd("[PlayerTex] mat%d difMapTex=%d",
-				m, MV1GetMaterialDifMapTexture(transform_.modelId, m));
-		}
+		const int tex = resMng_.Load(ResourceManager::SRC::PLAYER_TEX).handleId_;
 		if (tex != -1)
 		{
+			const int texNum = MV1GetTextureNum(transform_.modelId);
 			for (int i = 0; i < texNum; i++)
 			{
 				MV1SetTextureGraphHandle(transform_.modelId, i, tex, FALSE);
 			}
 		}
+	}
+
+	// 体の高さをモデルの骨から測る
+	// (スケールやモデルを変えても、当たり判定とラインの高さが体に合うように)
+	float headHeight = INIT_POS_TOP.y;
+	{
+		const int head = MV1SearchFrame(transform_.modelId, "mixamorig:Head");
+		if (head >= 0)
+			headHeight = MV1GetFramePosition(transform_.modelId, head).y - transform_.pos.y;
+
+		const int chest = MV1SearchFrame(transform_.modelId, "mixamorig:Spine2");
+		if (chest >= 0)
+			chestHeight_ = MV1GetFramePosition(transform_.modelId, chest).y - transform_.pos.y;
 	}
 
 	// アニメーションの設定
@@ -157,7 +165,8 @@ void Player::Init(void)
 
 	// カプセルコライダ
 	capsule_ = std::make_unique<Capsule>(transform_);
-	capsule_->SetLocalPosTop(INIT_POS_TOP);
+	// 上端は頭の高さ(下端は足元基準なので固定)
+	capsule_->SetLocalPosTop(VGet(0.0f, (std::max)(headHeight, INIT_POS_DOWN.y), 0.0f));
 	capsule_->SetLocalPosDown(INIT_POS_DOWN);
 	capsule_->SetRadius(20.0f);
 
@@ -170,6 +179,9 @@ void Player::Init(void)
 	sword_ = std::make_unique<Sword>();
 
 	sword_->Init();
+
+	// Fade-in calls Draw before the first Update, so attach the sword to the hand now
+	sword_->SetFollowFrame(transform_.modelId, "mixamorig:RightHandMiddle1");
 }
 
 void Player::Update(void)
@@ -212,7 +224,10 @@ void Player::Draw(void)
 	MV1DrawModel(transform_.modelId);
 	sword_->Draw();
 	DrawSlashTrail();
+#ifdef _DEBUG
+	// 剣先の確認用
 	DrawSphere3D(GetSword()->GetTip(), 10, 12, 0xffff00, 0xffff00, true);
+#endif
 
 	// 丸影描画
 	DrawShadow();
@@ -302,6 +317,14 @@ void Player::UpdatePlay(void)
 
 	// 移動処理
 	ProcessMove();
+
+	// 敵にシノギされた直後は、入力に関係なく後ろへ弾かれる
+	if (recoilFrame_ > 0)
+	{
+		const float t = (float)recoilFrame_ / RECOIL_FRAME;   // 1 → 0
+		movePow_ = VScale(recoilDir_, RECOIL_SPEED * t);
+		--recoilFrame_;
+	}
 
 	// ジャンプ処理(斬撃モード中は不可)
 	if (!isBladeMode_)
@@ -625,17 +648,23 @@ void Player::Attack(void)
 	InputManager::JOYPAD_IN_STATE padState =
 		InputManager::GetInstance().GetJPadInputState(InputManager::JOYPAD_NO::PAD1);
 
-	if (InputManager::GetInstance().IsTrgDown(KEY_INPUT_E) ||
+	// 敵にシノギされて弾かれている間は攻撃できない
+	if (recoilFrame_ <= 0 && (
+		InputManager::GetInstance().IsTrgDown(KEY_INPUT_E) ||
 		InputManager::GetInstance().IsTrgMouseLeft() ||
 		InputManager::GetInstance().IsPadBtnTrgDown(
-			InputManager::JOYPAD_NO::PAD1,InputManager::JOYPAD_BTN::LEFT))
+			InputManager::JOYPAD_NO::PAD1,InputManager::JOYPAD_BTN::LEFT)))
 	{
+		// 押す前から攻撃中だったか (連打でシノギ受付をリセットさせないため)
+		const bool wasAttacking = isAttack_;
+
 		animationController_->Play((int)ANIM_TYPE::ATTACK, false);
 		isAttack_ = true;
 
 		// シノギ受付：攻撃ボタン + 移動入力(敵の方向へ)
 		// 斬撃モード中は移動入力がないので受け付けない
-		if (!isBladeMode_ && !AsoUtility::EqualsVZero(movePow_))
+		// 攻撃中の押し直しでは受付を始めない (連打で受付時間が延び続けるのを防ぐ)
+		if (!wasAttacking && !isBladeMode_ && !AsoUtility::EqualsVZero(movePow_))
 		{
 			parryDir_ = VNorm(VGet(movePow_.x, 0.0f, movePow_.z));
 			parryFrame_ = 0;
@@ -703,6 +732,20 @@ void Player::HitProcess()
 
 Player::PARRY_RESULT Player::TryParry(const VECTOR& attackerPos)
 {
+#ifdef _DEBUG
+	// デバッグ用：入力がなくても、ちょうどいいタイミングで敵の方へ入力したことにする
+	if (debugAlwaysJustParry_ && state_ != STATE::DEAD)
+	{
+		VECTOR toAttacker = VSub(attackerPos, transform_.pos);
+		toAttacker.y = 0.0f;
+		if (VSize(toAttacker) >= 0.001f)
+		{
+			parryDir_ = VNorm(toAttacker);
+			parryFrame_ = 0;
+		}
+	}
+#endif // _DEBUG
+
 	if (state_ == STATE::DEAD || parryFrame_ < 0) return PARRY_RESULT::NONE;
 
 	// 入力方向が攻撃者の方を向いているか
@@ -731,6 +774,25 @@ Player::PARRY_RESULT Player::TryParry(const VECTOR& attackerPos)
 		: (std::min)((float)MAX_ENERGY, status_.energy_ + 20.0f);
 
 	return result;
+}
+
+void Player::Deflected(const VECTOR& attackerPos)
+{
+	if (state_ == STATE::DEAD) return;
+
+	// 攻撃を中断(次のフレームから移動・待機のアニメに戻る)
+	isAttack_ = false;
+	isSlashing_ = false;
+	lineAttack_ = false;
+	hasSlashPlane_ = false;
+	parryFrame_ = -1;
+	animationController_->Play((int)ANIM_TYPE::IDLE);
+
+	// 攻撃者と反対の方向へ弾かれる
+	VECTOR away = VSub(transform_.pos, attackerPos);
+	away.y = 0.0f;
+	recoilDir_ = (VSize(away) < 0.001f) ? VGet(0, 0, 0) : VNorm(away);
+	recoilFrame_ = RECOIL_FRAME;
 }
 
 void Player::DrawParryEffect(void) const

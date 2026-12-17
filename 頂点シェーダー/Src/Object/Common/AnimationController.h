@@ -17,6 +17,8 @@ public:
 		float speed = 0.0f;
 		float totalTime = 0.0f;
 		float step = 0.0f;
+		// このクラスが読み込んだモデルか(true のときだけデストラクタで解放する)
+		bool isOwned = true;
 	};
 
 	// コンストラクタ
@@ -26,6 +28,10 @@ public:
 
 	// アニメーション追加
 	void Add(int type, const std::string& path, float speed);
+
+	// アニメーション追加(ResourceManager で読み込んだモデルを共有する)
+	// animModel の解放は ResourceManager が行うので、ここでは解放しない
+	void AddShared(int type, int animModel, float speed);
 
 	// アニメーション再生
 	// blendTime : 前のアニメーションからのブレンド時間(秒)。0以下でブレンドなし

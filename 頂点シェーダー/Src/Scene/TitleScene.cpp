@@ -18,6 +18,8 @@ TitleScene::TitleScene(void)
 
 TitleScene::~TitleScene(void)
 {
+	if (fontSub_ != -1) DeleteFontToHandle(fontSub_);
+	if (imgTitle_ != -1) DeleteGraph(imgTitle_);
 }
 
 void TitleScene::Init(void)

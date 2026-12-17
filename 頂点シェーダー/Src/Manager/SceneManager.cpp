@@ -141,6 +141,8 @@ void SceneManager::Update(void)
 			{
 				isPaused_ = false;
 				pauseScene_.reset();
+				// ポーズ中に掛けたカメラの回転ロックを解除してから遷移する
+				camera_->SetRotLocked(false);
 				ChangeScene(SCENE_ID::TITLE);
 			}
 			else if (pauseScene_->IsExit())
@@ -278,6 +280,13 @@ void SceneManager::DoChangeScene(SCENE_ID sceneId)
 {
 	isPaused_ = false;
 	sceneId_ = sceneId;
+
+	// ポーズ画面が残っていれば破棄し、ポーズ中に掛けたカメラの回転ロックも外す
+	pauseScene_.reset();
+	if (camera_ != nullptr)
+	{
+		camera_->SetRotLocked(false);
+	}
 
 	// 現在のシーンを解放
 	if (scene_ != nullptr)

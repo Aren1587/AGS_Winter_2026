@@ -37,6 +37,11 @@ VertexMaterial::VertexMaterial(
 
 VertexMaterial::~VertexMaterial(void)
 {
+	// シェーダーと定数バッファを解放する
+	if (shaderVS_ != -1) DeleteShader(shaderVS_);
+	if (shaderPS_ != -1) DeleteShader(shaderPS_);
+	if (constBufVS_ != -1) DeleteShaderConstantBuffer(constBufVS_);
+	if (constBufPS_ != -1) DeleteShaderConstantBuffer(constBufPS_);
 }
 
 // 定数バッファを追加

@@ -32,6 +32,10 @@ public:
 	// デストラクタ
 	~PixelMaterial(void);
 
+	// シェーダーハンドルを二重に解放しないよう、コピーは禁止
+	PixelMaterial(const PixelMaterial&) = delete;
+	PixelMaterial& operator=(const PixelMaterial&) = delete;
+
 	// 定数バッファを追加
 	void AddConstBuf(const FLOAT4& contBuf);
 

@@ -18,7 +18,12 @@ cbuffer cbParam : register(b4)
 
 float4 main(PS_INPUT PSInput) : SV_TARGET
 {
-	float2 uv = PSInput.uv;
+	// UV は画面の位置から作る
+	// (PS_INPUT の uv は DxLib の頂点シェーダーの出力と並びがずれていて、
+	//  常に (1,1) が入ってしまうため。SkyPS・BladeTint と同じやり方)
+	float texW, texH;
+	tex.GetDimensions(texW, texH);
+	float2 uv = PSInput.svPos.xy / float2(texW, texH);
 
 	// 縦横比をそろえた空間で、中心からの距離と向きを求める
 	float2 d = uv - g_center;

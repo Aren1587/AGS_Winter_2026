@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <DxLib.h>
 #include "../Application.h"
 #include "Resource.h"
@@ -142,6 +143,18 @@ void ResourceManager::Init(void)
 	res = std::make_unique<RES>(RES_T::MODEL, PATH_MDL + "Enemy/Enemy.mv1");
 	resourcesMap_.emplace(SRC::ENEMY, std::move(res));
 
+	// 敵のアニメーション(全ての敵で共有する)
+	res = std::make_unique<RES>(RES_T::MODEL, PATH_MDL + "Enemy/Idle.mv1");
+	resourcesMap_.emplace(SRC::ENEMY_ANIM_IDLE, std::move(res));
+	res = std::make_unique<RES>(RES_T::MODEL, PATH_MDL + "Enemy/Running.mv1");
+	resourcesMap_.emplace(SRC::ENEMY_ANIM_RUN, std::move(res));
+	res = std::make_unique<RES>(RES_T::MODEL, PATH_MDL + "Enemy/Punching.mv1");
+	resourcesMap_.emplace(SRC::ENEMY_ANIM_PUNCH, std::move(res));
+	res = std::make_unique<RES>(RES_T::MODEL, PATH_MDL + "Enemy/Fight_Idle.mv1");
+	resourcesMap_.emplace(SRC::ENEMY_ANIM_FIGHT_IDLE, std::move(res));
+	res = std::make_unique<RES>(RES_T::MODEL, PATH_MDL + "Enemy/Flinch.mv1");
+	resourcesMap_.emplace(SRC::ENEMY_ANIM_FLINCH, std::move(res));
+
 	// 剣
 	res = std::make_unique<RES>(RES_T::MODEL, PATH_MDL + "Sword/Sword.mv1");
 	resourcesMap_.emplace(SRC::SWORD, std::move(res));
@@ -153,6 +166,14 @@ void ResourceManager::Init(void)
 	// 切断面
 	res = std::make_unique<RES>(RES_T::IMG, PATH_IMG + "CutSection.png");
 	resourcesMap_.emplace(SRC::CUT_SECTION, std::move(res));
+
+	// Enemy texture (Enemy.mv1 cannot resolve its own texture path)
+	res = std::make_unique<RES>(RES_T::IMG, PATH_MDL + "Enemy/humanoid_mech_mixamo.fbm/mech_basecolor.png");
+	resourcesMap_.emplace(SRC::ENEMY_TEX, std::move(res));
+
+	// Player texture (Player.mv1 cannot resolve its own texture path)
+	res = std::make_unique<RES>(RES_T::IMG, PATH_MDL + "Player/leather+jacketed+man+3d+model_basecolor.jpg");
+	resourcesMap_.emplace(SRC::PLAYER_TEX, std::move(res));
 }
 
 void ResourceManager::Release(void)
@@ -194,6 +215,32 @@ int ResourceManager::LoadModelDuplicate(SRC src)
 	res.duplicateModelIds_.push_back(duId);
 
 	return duId;
+}
+
+void ResourceManager::DeleteModelDuplicate(SRC src, int modelId)
+{
+	if (modelId == -1)
+	{
+		return;
+	}
+
+	// ロード済みのリソースに登録されている複製だけを解放する
+	// (シーン切り替えの Release で解放済みなら何もしない)
+	const auto& lPair = loadedMap_.find(src);
+	if (lPair == loadedMap_.end())
+	{
+		return;
+	}
+
+	auto& ids = lPair->second.duplicateModelIds_;
+	auto it = std::find(ids.begin(), ids.end(), modelId);
+	if (it == ids.end())
+	{
+		return;
+	}
+
+	MV1DeleteModel(modelId);
+	ids.erase(it);
 }
 
 ResourceManager::ResourceManager(void)

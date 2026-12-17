@@ -116,6 +116,11 @@ void Resource::Release(void)
 		break;
 
 	}
+
+	// 解放済みのハンドルを残さない(次のシーンで二重に解放しないため)
+	handleId_ = -1;
+	handleIds_ = nullptr;
+	duplicateModelIds_.clear();
 }
 
 void Resource::CopyHandle(int* imgs)

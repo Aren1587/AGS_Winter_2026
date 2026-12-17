@@ -44,6 +44,13 @@ public:
 		SWORD,
 		LOCKON,
 		CUT_SECTION,
+		ENEMY_TEX,
+		ENEMY_ANIM_IDLE,
+		ENEMY_ANIM_RUN,
+		ENEMY_ANIM_PUNCH,
+		ENEMY_ANIM_FIGHT_IDLE,
+		ENEMY_ANIM_FLINCH,
+		PLAYER_TEX,
 	};
 
 	// 明示的にインステンスを生成する
@@ -66,6 +73,9 @@ public:
 
 	// リソースの複製ロード(モデル用)
 	int LoadModelDuplicate(SRC src);
+
+	// 複製したモデルをシーンの途中で解放する(倒した敵など)
+	void DeleteModelDuplicate(SRC src, int modelId);
 
 private:
 

@@ -32,6 +32,10 @@ public:
 	// デストラクタ
 	~VertexMaterial(void);
 
+	// シェーダーハンドルを二重に解放しないよう、コピーは禁止
+	VertexMaterial(const VertexMaterial&) = delete;
+	VertexMaterial& operator=(const VertexMaterial&) = delete;
+
 
 	// 定数バッファを追加
 	void AddConstBufVS(const FLOAT4& contBuf);

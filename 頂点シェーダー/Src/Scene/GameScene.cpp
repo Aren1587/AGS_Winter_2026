@@ -18,13 +18,20 @@
 #include "../Renderer/PixelRenderer.h"
 #include "../Renderer/SlashGlow.h"
 #include "../Renderer/Shockwave.h"
+#include "../Renderer/BladeTint.h"
 #include "GameScene.h"
 
 namespace
 {
 	// ウェーブ(敵の数を並べる。数を増やせばウェーブも増える)
-	constexpr int WAVE_ENEMY_NUM[] = { 3, 5, 7 };
+	// BOSS_WAVE はボス1体のウェーブ。最後に置いて最終ウェーブをボス戦にする
+	constexpr int BOSS_WAVE = -1;
+	constexpr int WAVE_ENEMY_NUM[] = { 3, 5, BOSS_WAVE };
 	constexpr int WAVE_NUM = sizeof(WAVE_ENEMY_NUM) / sizeof(WAVE_ENEMY_NUM[0]);
+
+	// ボス
+	constexpr int BOSS_CORE_DAMAGE = 3;          // 弱点に当てた時のダメージ(即死はしない)
+	constexpr float BOSS_GAGE_WIDTH = 600.0f;    // 画面上部のHPバーの幅
 	constexpr int WAVE_SPAWN_DELAY = 120;   // 「WAVE n」を出してから敵が出るまで(フレーム)
 	constexpr int WAVE_MSG_FADE = 20;       // 表示のフェード(フレーム)
 
@@ -49,6 +56,8 @@ namespace
 	constexpr float CORE_HIT_RADIUS = 40.0f;     // 弱点の当たり半径
 	constexpr int   HIT_STOP_CUT = 6;            // 切断時のヒットストップ
 	constexpr int   HIT_STOP_DAMAGE = 3;         // ダメージ時のヒットストップ
+	constexpr int   HIT_STOP_ENEMY_PARRY = 8;    // ボスに攻撃をシノギされた時のヒットストップ
+	constexpr float ENEMY_PARRY_SPARK_DIST = 50.0f;   // シノギの火花を敵の中心からプレイヤー側へずらす距離
 
 	// 被弾
 	constexpr int HIT_EFFECT_FRAME = 20;
@@ -93,7 +102,7 @@ namespace
 	bool MakeLinePlane(const Player& player, VECTOR& origin, VECTOR& normal)
 	{
 		if (!player.GetSlashPlane(origin, normal)) return false;
-		origin = VAdd(player.GetTransform().pos, VGet(0.0f, BODY_HEIGHT, 0.0f));
+		origin = VAdd(player.GetTransform().pos, VGet(0.0f, player.GetChestHeight(), 0.0f));
 		return true;
 	}
 
@@ -105,9 +114,13 @@ namespace
 	}
 
 	// ラインが敵に当たるか(振る前の表示と、振った時の判定の両方で使う)
+	// size は通常の敵を1とした大きさ(大きい敵ほど当たりやすくする)
 	bool IsLineHit(const VECTOR& center, const VECTOR& origin, const VECTOR& normal,
-		const VECTOR& camFront, const VECTOR& playerPos, float reach)
+		const VECTOR& camFront, const VECTOR& playerPos, float reach, float size)
 	{
+		// 体が大きいぶん、ラインの幅と射程を広げる
+		reach += LINE_HIT_RANGE_MARGIN * (size - 1.0f);
+
 		// 敵の中心が切断面から一定距離以内で、前方かつ剣の届く範囲
 		VECTOR toCenter = VSub(center, origin);
 		float planeDist = fabsf(VDot(toCenter, normal));
@@ -118,7 +131,7 @@ namespace
 		toEnemy.y = 0.0f;
 		bool inRange = VSize(toEnemy) < reach;
 
-		return planeDist < LINE_HIT_RADIUS && inFront && inRange;
+		return planeDist < LINE_HIT_RADIUS * size && inFront && inRange;
 	}
 }
 
@@ -155,6 +168,7 @@ void GameScene::Init(void)
 	cutEffect_ = std::make_unique<CutEffect>();
 	slashGlow_ = std::make_unique<SlashGlow>();
 	shockwave_ = std::make_unique<Shockwave>();
+	bladeTint_ = std::make_unique<BladeTint>();
 
 	InitCamera();
 
@@ -210,6 +224,16 @@ void GameScene::SpawnWave(int wave)
 	// 地面の当たり判定(重力用)
 	auto planet = stage_->GetPlanet(Stage::NAME::MAIN_PLANET).lock();
 
+	// ボスのウェーブは中央にボスを1体だけ出す
+	if (num == BOSS_WAVE)
+	{
+		auto boss = std::make_unique<Enemy>(*player_);
+		boss->Init(ENEMY_CENTER_POS, Enemy::TYPE::BOSS);
+		if (planet) boss->AddCollider(planet->GetTransform().collider);
+		enemys_.emplace_back(std::move(boss));
+		return;
+	}
+
 	// ENEMY_CENTER_POS を中心に横一列に並べる
 	const float startX = ENEMY_CENTER_POS.x - ENEMY_SPACING * (num - 1) * 0.5f;
 	for (int i = 0; i < num; i++)
@@ -250,7 +274,9 @@ void GameScene::InitShadow(void)
 {
 	// シャドウマップ作成
 	shadowMapHandle_ = MakeShadowMap(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+#ifdef _DEBUG
 	if (shadowMapHandle_ == -1) { printfDx("ShadowMap 作成失敗\n"); }
+#endif
 
 	// ライトの方向 
 	SetShadowMapLightDirection(shadowMapHandle_, SHADOW_LIGHT_DIR);
@@ -279,6 +305,7 @@ void GameScene::Update(void)
 	// ヒットストップ中はここで終了(演出だけ進める)
 	// 衝撃波は実時間で進める(ヒットストップ・スロー中も止めない)
 	shockwave_->Update();
+	bladeTint_->Update(player_->IsBladeMode());
 
 	if (UpdateHitStop()) return;
 
@@ -313,6 +340,27 @@ void GameScene::UpdateDebugInput(InputManager& ins)
 	if (ins.IsTrgDown(KEY_INPUT_V))
 	{
 		SceneManager::GetInstance().ChangeScene(SceneManager::SCENE_ID::CLEAR);
+	}
+
+	// B : ボスのウェーブへスキップ(今いる敵は消して「BOSS BATTLE」表示から始める)
+	if (ins.IsTrgDown(KEY_INPUT_B))
+	{
+		for (int i = 0; i < WAVE_NUM; ++i)
+		{
+			if (WAVE_ENEMY_NUM[i] != BOSS_WAVE) continue;
+
+			enemys_.clear();
+			waveIndex_ = i;
+			waveFrame_ = 0;
+			waveSpawned_ = false;
+			break;
+		}
+	}
+
+	// P : 常にジャストシノギ の ON/OFF
+	if (ins.IsTrgDown(KEY_INPUT_P))
+	{
+		player_->SetDebugAlwaysJustParry(!player_->IsDebugAlwaysJustParry());
 	}
 #endif // _DEBUG
 }
@@ -484,12 +532,15 @@ void GameScene::UpdateSlash(void)
 	for (const auto& enemy : enemys_)
 	{
 		VECTOR center = enemy->GetTransform().pos;
-		center.y += BODY_HEIGHT;
+		center.y += BODY_HEIGHT * enemy->GetSizeRate();
 
 		VECTOR origin, normal;
 		if (!CheckSlashHit(*enemy, info, center, origin, normal)) continue;
 
 		ApplySlashHit(*enemy, info, center, origin, normal);
+
+		// ボスにシノギされたら斬撃は止まるので、ほかの敵には当てない
+		if (!player_->IsSlashing()) break;
 	}
 }
 
@@ -520,17 +571,36 @@ bool GameScene::CheckSlashHit(Enemy& enemy, const SlashInfo& info,
 		origin = info.lineOrigin;
 		normal = info.lineNormal;
 		return IsLineHit(center, info.lineOrigin, info.lineNormal,
-			info.camFront, info.playerPos, GetLineReach(*player_));
+			info.camFront, info.playerPos, GetLineReach(*player_), enemy.GetSizeRate());
 	}
 
-	// 通常攻撃は剣の軌跡
-	return VSize(VSub(info.tip, center)) < SLASH_HIT_RADIUS &&
+	// 通常攻撃は剣の軌跡(大きい敵ほど当たり半径を広げる)
+	return VSize(VSub(info.tip, center)) < SLASH_HIT_RADIUS * enemy.GetSizeRate() &&
 		player_->GetSword()->ComputeSwingPlane(origin, normal);
 }
 
 void GameScene::ApplySlashHit(Enemy& enemy, const SlashInfo& info,
 	const VECTOR& center, const VECTOR& origin, const VECTOR& normal)
 {
+	// ボスのシノギ：弾かれたらダメージを与えず、プレイヤーが仰け反る
+	{
+		VECTOR toPlayer = VSub(
+			VAdd(info.playerPos, VGet(0.0f, player_->GetChestHeight(), 0.0f)), center);
+		VECTOR sparkPos = center;
+		if (VSize(toPlayer) > 0.001f)
+		{
+			sparkPos = VAdd(center, VScale(VNorm(toPlayer), ENEMY_PARRY_SPARK_DIST * enemy.GetSizeRate()));
+		}
+
+		if (enemy.TryParry(info.playerPos, sparkPos))
+		{
+			alreadyCutThisSwing_ = true;
+			player_->Deflected(enemy.GetTransform().pos);
+			hitStopFrame_ = HIT_STOP_ENEMY_PARRY;
+			return;
+		}
+	}
+
 	// 弱点(コア)への命中判定
 	const VECTOR corePos = enemy.GetCorePos();
 	const float coreDist = info.useLine
@@ -550,15 +620,15 @@ void GameScene::ApplySlashHit(Enemy& enemy, const SlashInfo& info,
 		? VNorm(VCross(normal, info.camFront))
 		: VSub(info.tip, info.hilt);
 
-	if (hitCore)
+	if (hitCore && !enemy.IsBoss())
 	{
-		// 弱点に当たったら即切断
+		// 弱点に当たったら即切断(ボスは大ダメージだけ)
 		enemy.Cut(origin, normal);
 		hitStopFrame_ = HIT_STOP_CUT;
 	}
 	else
 	{
-		enemy.TakeDamage(1);
+		enemy.TakeDamage(hitCore ? BOSS_CORE_DAMAGE : 1);
 
 		if (enemy.IsDead())
 		{
@@ -609,6 +679,10 @@ void GameScene::Draw(void)
 	player_->Draw();
 	SetUseShadowMap(0, -1);   // 必ず解除
 
+	// 斬撃モード中は画面を青くする
+	// (このあとに描く斬撃の光・火花・衝撃波は元の色のまま浮き上がる)
+	bladeTint_->Draw();
+
 	// 斬撃ラインが当たる敵の上だけ光らせる
 	DrawSlashGlow();
 
@@ -619,6 +693,7 @@ void GameScene::Draw(void)
 
 	// シノギ成功時の火花・フラッシュ
 	player_->DrawParryEffect();
+	for (const auto& enemy : enemys_) enemy->DrawParryEffect();
 
 	// 敵の攻撃の予兆(キラッ)
 	for (const auto& enemy : enemys_) enemy->DrawWarning();
@@ -632,6 +707,12 @@ void GameScene::Draw(void)
 #ifdef _DEBUG
 	// シャドウマップの中身を左上に表示（何も映っていなければ書き込みの段階で失敗）
 	TestDrawShadowMap(shadowMapHandle_, 0, 0, 256, 256);
+
+	// 常にジャストシノギ が ON のときだけ表示
+	if (player_->IsDebugAlwaysJustParry())
+	{
+		DrawString(10, 264, "[DEBUG] ALWAYS JUST PARRY (P)", 0xff4040);
+	}
 #endif
 }
 
@@ -674,14 +755,15 @@ void GameScene::DrawSlashGlow(void)
 
 		const int modelId = enemy->GetTransform().modelId;
 
+		const float size = enemy->GetSizeRate();
 		VECTOR center = enemy->GetTransform().pos;
-		center.y += BODY_HEIGHT;
-		if (!IsLineHit(center, origin, normal, camFront, playerPos, reach)) continue;
+		center.y += BODY_HEIGHT * size;
+		if (!IsLineHit(center, origin, normal, camFront, playerPos, reach, size)) continue;
 
 		// 光の中心 = 敵の中心を切断面へ射影した点
 		const VECTOR onPlane = VSub(center, VScale(normal, VDot(VSub(center, origin), normal)));
 
-		slashGlow_->Draw(modelId, origin, normal, onPlane, lineDir, SLASH_GLOW_HALF_LENGTH);
+		slashGlow_->Draw(modelId, origin, normal, onPlane, lineDir, SLASH_GLOW_HALF_LENGTH * size);
 	}
 }
 
@@ -716,6 +798,7 @@ void GameScene::DrawHitFlash(void) const
 void GameScene::DrawUI(void)const
 {
 	DrawGauges();
+	DrawBossGauge();
 	DrawGoalMessage();
 	DrawWaveMessage();
 	DrawHelp();
@@ -741,6 +824,29 @@ void GameScene::DrawGauges(void) const
 	energy_rate = std::clamp(energy_rate, 0.0f, 1.0f);
 	DrawBoxAA(gageX, 20, gageX + MAX_GAGE_POS, 30, backColor, TRUE);
 	DrawBoxAA(gageX, 20, gageX + MAX_GAGE_POS * energy_rate, 30, energyColor, TRUE);
+}
+
+void GameScene::DrawBossGauge(void) const
+{
+	// 生きているボスがいる間だけ、画面上部中央にHPバー
+	for (const auto& enemy : enemys_)
+	{
+		if (!enemy->IsBoss() || enemy->IsDead() || enemy->GetIsCut()) continue;
+
+		float rate = (float)enemy->GetHp() / enemy->GetMaxHp();
+		rate = std::clamp(rate, 0.0f, 1.0f);
+
+		const float x1 = (Application::SCREEN_SIZE_X - BOSS_GAGE_WIDTH) * 0.5f;
+		const float x2 = x1 + BOSS_GAGE_WIDTH;
+		const float y1 = 40.0f;
+		const float y2 = 56.0f;
+
+		DrawString((int)x1, (int)y1 - 20, "BOSS", GetColor(255, 80, 80));
+		DrawBoxAA(x1 - 2, y1 - 2, x2 + 2, y2 + 2, GetColor(0, 0, 0), TRUE);
+		DrawBoxAA(x1, y1, x2, y2, GetColor(60, 60, 60), TRUE);
+		DrawBoxAA(x1, y1, x1 + BOSS_GAGE_WIDTH * rate, y2, GetColor(200, 30, 60), TRUE);
+		return;
+	}
 }
 
 void GameScene::DrawGoalMessage(void) const
@@ -781,8 +887,12 @@ void GameScene::DrawWaveMessage(void) const
 	else if (waveFrame_ > WAVE_SPAWN_DELAY - WAVE_MSG_FADE)
 		alpha = (WAVE_SPAWN_DELAY - waveFrame_) * 255 / WAVE_MSG_FADE;
 
+	const bool isBoss = WAVE_ENEMY_NUM[waveIndex_] == BOSS_WAVE;
+
 	char msg[32];
-	if (waveIndex_ + 1 >= WAVE_NUM)
+	if (isBoss)
+		snprintf(msg, sizeof(msg), "BOSS BATTLE");
+	else if (waveIndex_ + 1 >= WAVE_NUM)
 		snprintf(msg, sizeof(msg), "FINAL WAVE");
 	else
 		snprintf(msg, sizeof(msg), "WAVE %d", waveIndex_ + 1);
@@ -791,9 +901,12 @@ void GameScene::DrawWaveMessage(void) const
 	int x = (Application::SCREEN_SIZE_X - w) / 2;
 	int y = Application::SCREEN_SIZE_Y / 3;
 
+	// ボス戦は赤で表示
+	const unsigned int color = isBoss ? GetColor(255, 60, 60) : GetColor(255, 220, 50);
+
 	SetDrawBlendMode(DX_BLENDMODE_ALPHA, alpha);
 	DrawStringToHandle(x, y - 2, msg, GetColor(0, 0, 0), goalFontHandle_);   // 影
-	DrawStringToHandle(x, y, msg, GetColor(255, 220, 50), goalFontHandle_);
+	DrawStringToHandle(x, y, msg, color, goalFontHandle_);
 	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 }
 

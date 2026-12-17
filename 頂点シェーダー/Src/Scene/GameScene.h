@@ -13,6 +13,7 @@ class PixelRenderer;
 class CutEffect;
 class SlashGlow;
 class Shockwave;
+class BladeTint;
 class InputManager;
 
 class GameScene : public SceneBase
@@ -95,6 +96,7 @@ private:
 
 	// UI
 	void DrawGauges(void) const;
+	void DrawBossGauge(void) const;
 	void DrawGoalMessage(void) const;
 	void DrawHelp(void) const;
 
@@ -113,6 +115,7 @@ private:
 	// 斬撃ラインが敵を横切る所を光らせる
 	std::unique_ptr<SlashGlow> slashGlow_;
 	std::unique_ptr<Shockwave> shockwave_;   // ジャストシノギの衝撃波
+	std::unique_ptr<BladeTint> bladeTint_;   // 斬撃モード中の画面の色
 	// ウェーブ
 	int  waveIndex_ = 0;        // 今のウェーブ(0始まり)
 	int  waveFrame_ = 0;        // ウェーブ開始からの経過フレーム
