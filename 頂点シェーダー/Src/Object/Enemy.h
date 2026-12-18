@@ -85,6 +85,7 @@ private:
         RUN,
         ATTACK,
         ATTACK_IDOL,
+        FLINCH,
     };
 
     enum class STATE

@@ -33,8 +33,13 @@ public:
 		FLAT_PLANET_FIXED02,
 		PLANET10,
 		LAST_STAGE,
-		SPECIAL_STAGE
+		SPECIAL_STAGE,
+		MACHINE_CITY,
 	};
+
+	// 移動できる範囲(機械都市の外周)の内側に位置を押し戻す
+	// radius : 対象の半径。外周からこの分だけ内側に収める
+	static VECTOR ClampToArea(const VECTOR& pos, float radius);
 
 	// コンストラクタ
 	Stage(Player& player);
@@ -71,6 +76,12 @@ private:
 
 	float step_;
 
+	// 機械都市の当たり判定用モデル(描画はしない)
+	Transform cityColTrans_;
+
 	// 最初の惑星
 	void MakeMainStage(void);
+
+	// 機械都市
+	void MakeMachineCityStage(void);
 };

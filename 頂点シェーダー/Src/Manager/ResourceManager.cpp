@@ -79,6 +79,14 @@ void ResourceManager::Init(void)
 	res = std::make_unique<RES>(RES_T::MODEL, PATH_MDL + "Planet/RoadPlanet.mv1");
 	resourcesMap_.emplace(SRC::SPECIAL_PLANET, std::move(res));
 
+	// ‹@ŠB“sŽs(Œ©‚½–Ú)
+	res = std::make_unique<RES>(RES_T::MODEL, PATH_MDL + "Planet/MachineCity/MachineCity.mv1");
+	resourcesMap_.emplace(SRC::MACHINE_CITY, std::move(res));
+
+	// ‹@ŠB“sŽs(“–‚½‚è”»’è—p)
+	res = std::make_unique<RES>(RES_T::MODEL, PATH_MDL + "Planet/MachineCity/MachineCityCol.mv1");
+	resourcesMap_.emplace(SRC::MACHINE_CITY_COL, std::move(res));
+
 	// ‘«‰Œ
 	res = std::make_unique<RES>(RES_T::EFFEKSEER, PATH_EFF + "Smoke/Smoke.efkefc");
 	resourcesMap_.emplace(SRC::FOOT_SMOKE, std::move(res));

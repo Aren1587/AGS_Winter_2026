@@ -222,7 +222,7 @@ void GameScene::SpawnWave(int wave)
 	const int num = WAVE_ENEMY_NUM[wave];
 
 	// 地面の当たり判定(重力用)
-	auto planet = stage_->GetPlanet(Stage::NAME::MAIN_PLANET).lock();
+	auto planet = stage_->GetPlanet(Stage::NAME::MACHINE_CITY).lock();
 
 	// ボスのウェーブは中央にボスを1体だけ出す
 	if (num == BOSS_WAVE)
@@ -254,7 +254,7 @@ void GameScene::InitStage(void)
 	// ステージ
 	stage_ = std::make_unique<Stage>(*player_);
 	stage_->Init();
-	stage_->ChangeStage(Stage::NAME::MAIN_PLANET);
+	stage_->ChangeStage(Stage::NAME::MACHINE_CITY);
 
 	// スカイドーム
 	skyDome_ = std::make_unique<SkyDome>(player_->GetTransform());
@@ -706,7 +706,7 @@ void GameScene::Draw(void)
 
 #ifdef _DEBUG
 	// シャドウマップの中身を左上に表示（何も映っていなければ書き込みの段階で失敗）
-	TestDrawShadowMap(shadowMapHandle_, 0, 0, 256, 256);
+	//TestDrawShadowMap(shadowMapHandle_, 0, 0, 256, 256);
 
 	// 常にジャストシノギ が ON のときだけ表示
 	if (player_->IsDebugAlwaysJustParry())

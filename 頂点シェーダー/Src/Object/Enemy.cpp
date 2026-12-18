@@ -7,6 +7,7 @@
 #include "Common/Dxfileloader.h"
 #include "../Manager/ResourceManager.h"
 #include "Player.h"
+#include "Stage.h"
 #include "Enemy.h"
 
 namespace
@@ -73,6 +74,8 @@ namespace
     constexpr int DAMAGE_STUN_FRAME = 20;   // のけぞり 約0.33秒
     constexpr int   PARRY_STUN_FRAME = 90;        // ジャストシノギされた時のよろけ 約1.5秒
     constexpr float PARRY_KNOCKBACK = 40.0f;      // シノギされた時に押し戻される距離
+
+    constexpr float ENEMY_AREA_RADIUS = 40.0f;    // ステージの外周に近づける距離(通常サイズの敵の半径。大きさに比例させる)
 
     // 敵(ボス)のシノギ
     constexpr int   ENEMY_PARRY_COOLDOWN = 120;    // シノギしてから次にシノギできるまで 2秒
@@ -158,6 +161,20 @@ void Enemy::Init(const VECTOR& vec, TYPE type)
     animationController_->AddShared(ANIM_TYPE::RUN, resMng.Load(SRC::ENEMY_ANIM_RUN).handleId_, 50.0f);
     animationController_->AddShared(ANIM_TYPE::ATTACK, resMng.Load(SRC::ENEMY_ANIM_PUNCH).handleId_, 50.0f);
     animationController_->AddShared(ANIM_TYPE::ATTACK_IDOL, resMng.Load(SRC::ENEMY_ANIM_FIGHT_IDLE).handleId_, 50.0f);
+    // 怯みアニメは、のけぞり時間(DAMAGE_STUN_FRAME)ちょうどで最後まで再生される速度にする
+    {
+        const int flinchModel = resMng.Load(SRC::ENEMY_ANIM_FLINCH).handleId_;
+        float flinchSpeed = 50.0f;
+        if (flinchModel != -1)
+        {
+            // AnimationController::Play と同じ選び方(複数あれば番号1)
+            const int animIdx = (MV1GetAnimNum(flinchModel) > 1) ? 1 : 0;
+            const float totalTime = MV1GetAnimTotalTime(flinchModel, animIdx);
+            const float stunSec = DAMAGE_STUN_FRAME / 60.0f;
+            if (totalTime > 0.0f) flinchSpeed = totalTime / stunSec;
+        }
+        animationController_->AddShared(ANIM_TYPE::FLINCH, flinchModel, flinchSpeed);
+    }
 
     // 初期状態(stateUpdate_ の設定と待機アニメ再生)
     ChangeState(STATE::IDLE);
@@ -198,6 +215,9 @@ void Enemy::Update()
     if (parryEffectTimer_ > 0) --parryEffectTimer_;
 
     stateUpdate_();
+
+    // ステージの範囲から出ないようにする(突進・ノックバック・押し合いも含めて)
+    transform_.pos = Stage::ClampToArea(transform_.pos, ENEMY_AREA_RADIUS * GetSizeRate());
 
     UpdateWarning();
 
@@ -258,7 +278,7 @@ void Enemy::ChangeDamage()
 {
     stateUpdate_ = std::bind(&Enemy::UpdateDamage, this);
     stateTimer_ = DAMAGE_STUN_FRAME;
-    animationController_->Play(ANIM_TYPE::IDOL);   // 被弾アニメがあれば差し替え
+    animationController_->Play(ANIM_TYPE::FLINCH, false, 0.0f, -1.0f, false, true);   // 怯みアニメ(連続被弾でも最初から再生)
 }
 
 void Enemy::ChangeDead()

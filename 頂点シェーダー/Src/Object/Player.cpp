@@ -1053,11 +1053,17 @@ void Player::Collision(void)
 	// 現在座標を起点に移動後座標を決める
 	movedPos_ = VAdd(transform_.pos, movePow_);
 
+	// ステージの範囲から出ないようにする
+	movedPos_ = Stage::ClampToArea(movedPos_, capsule_->GetRadius());
+
 	// 衝突(カプセル)
 	CollisionCapsule();
 
 	// 衝突(重力)
 	CollisionGravity();
+
+	// 押し出しで範囲外に出た場合も戻す
+	movedPos_ = Stage::ClampToArea(movedPos_, capsule_->GetRadius());
 
 	// 移動
 	transform_.pos = movedPos_;
